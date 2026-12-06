@@ -39,7 +39,6 @@ import {
 } from './services/authService';
 import {
   resetAllInventoryAndSales,
-  sellItem,
   subscribeToLiveInventory,
   subscribeToSales,
   subscribeToStockMovements,
@@ -76,12 +75,8 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [resettingInventory, setResettingInventory] = useState(false);
 
-  // POS Quick Checkout state
+  // POS item lookup state
   const [posSearch, setPosSearch] = useState('');
-  const [posQty, setPosQty] = useState('1');
-  const [posCustomerRef, setPosCustomerRef] = useState('');
-  const [posSubmitting, setPosSubmitting] = useState(false);
-  const [posError, setPosError] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -275,37 +270,6 @@ export default function App() {
   const openActionModal = (item: InventoryItem, tab: ItemActionTab) => {
     setSelectedItem(item);
     setSelectedActionTab(tab);
-  };
-
-  const handlePosQuickSell = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userProfile || !posMatchedItem) return;
-    setPosError(null);
-    const qty = Number(posQty);
-    if (!Number.isFinite(qty) || qty < 1) {
-      setPosError('Enter a valid quantity of at least 1.');
-      return;
-    }
-
-    setPosSubmitting(true);
-    try {
-      const res = await sellItem({
-        item: posMatchedItem,
-        quantity: qty,
-        customerRef: posCustomerRef,
-        actor: userProfile,
-      });
-      showToast(
-        `Dispensed ${Math.round(qty)} × ${posMatchedItem.name}. Remaining shelf stock: ${res.newShelfQty}.`
-      );
-      setPosSearch('');
-      setPosQty('1');
-      setPosCustomerRef('');
-    } catch (err) {
-      setPosError(err instanceof Error ? err.message : 'Unable to complete sale.');
-    } finally {
-      setPosSubmitting(false);
-    }
   };
 
   const handleResetAllInventory = async () => {
@@ -1015,10 +979,10 @@ export default function App() {
           {/* POS & DISPENSING TAB */}
           {activeTab === 'pos' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Quick Counter Checkout */}
+              {/* Add Item / Import to POS */}
               <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5 h-fit">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-semibold text-slate-900">Counter POS Checkout</h2>
+                  <h2 className="text-base font-semibold text-slate-900">Add Item to POS</h2>
                   <button
                     type="button"
                     onClick={() => setScannerOpen(true)}
@@ -1029,120 +993,51 @@ export default function App() {
                   </button>
                 </div>
 
-                <form onSubmit={handlePosQuickSell} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Scan Barcode or Search Medication
-                    </label>
-                    <input
-                      type="text"
-                      value={posSearch}
-                      onChange={(e) => {
-                        setPosSearch(e.target.value);
-                        setPosError(null);
-                      }}
-                      placeholder="Scan 890100000001 or type Amoxil..."
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Scan Barcode or Search Existing Item
+                  </label>
+                  <input
+                    type="text"
+                    value={posSearch}
+                    onChange={(e) => setPosSearch(e.target.value)}
+                    placeholder="Scan 890100000001 or type Amoxil..."
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  />
+                </div>
 
-                  {posMatchedItem ? (
-                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-3">
-                          <ItemThumbnail
-                            src={posMatchedItem.imageUrl}
-                            alt={posMatchedItem.name}
-                            size="md"
-                          />
-                          <div>
-                            <div className="text-sm font-semibold text-slate-900">
-                              {posMatchedItem.name}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              Shelf {posMatchedItem.shelfLocation} · Available:{' '}
-                              <span className="font-semibold text-slate-900 tabular-nums">
-                                {posMatchedItem.shelfQty}
-                              </span>
-                            </div>
-                          </div>
+                {posMatchedItem ? (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                    <div className="flex items-start gap-3">
+                      <ItemThumbnail src={posMatchedItem.imageUrl} alt={posMatchedItem.name} size="md" />
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900">{posMatchedItem.name}</div>
+                        <div className="text-xs text-slate-500">
+                          Shelf {posMatchedItem.shelfLocation} · On POS shelf:{' '}
+                          <span className="font-semibold text-slate-900 tabular-nums">{posMatchedItem.shelfQty}</span>
                         </div>
-                        <span className="text-sm font-bold text-slate-900 tabular-nums">
-                          ₱{posMatchedItem.unitPrice.toFixed(2)}
-                        </span>
                       </div>
-
-                      {posMatchedItem.shelfQty === 0 && (
-                        <div className="text-xs text-red-700 flex items-center justify-between pt-1">
-                          <span>Out of stock on shelf.</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openActionModal(
-                                posMatchedItem,
-                                posMatchedItem.warehouseQty > 0 ? 'shelve' : 'import'
-                              )
-                            }
-                            className="underline font-medium text-teal-700"
-                          >
-                            {posMatchedItem.warehouseQty > 0 ? 'Put on Shelf' : 'Import Stock'}
-                          </button>
-                        </div>
-                      )}
                     </div>
-                  ) : posSearch.trim().length > 0 ? (
-                    <div className="text-xs text-slate-500">No matching item found.</div>
-                  ) : null}
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Quantity
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={posMatchedItem ? Math.max(1, posMatchedItem.shelfQty) : 999}
-                        value={posQty}
-                        onChange={(e) => setPosQty(e.target.value)}
-                        className="w-full px-3 py-2 text-sm tabular-nums border border-slate-300 rounded-lg"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Rx / Customer Ref
-                      </label>
-                      <input
-                        type="text"
-                        value={posCustomerRef}
-                        onChange={(e) => setPosCustomerRef(e.target.value)}
-                        placeholder="Optional"
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                      />
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openActionModal(posMatchedItem, 'import')}
+                      className="w-full py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                    >
+                      Import Stock to POS
+                    </button>
                   </div>
+                ) : posSearch.trim().length > 0 ? (
+                  <div className="text-xs text-slate-500">No matching item found.</div>
+                ) : null}
 
-                  {posError && (
-                    <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
-                      {posError}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={posSubmitting || !posMatchedItem || posMatchedItem.shelfQty === 0}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    {posSubmitting
-                      ? 'Recording Sale...'
-                      : posMatchedItem
-                      ? `Dispense & Charge ₱${(
-                          posMatchedItem.unitPrice * Math.max(1, Number(posQty) || 1)
-                        ).toFixed(2)}`
-                      : 'Select Item to Dispense'}
-                  </button>
-                </form>
+                <button
+                  type="button"
+                  onClick={() => setAddCustomOpen(true)}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add New Item
+                </button>
               </div>
 
               {/* Recent Sales Receipts */}
