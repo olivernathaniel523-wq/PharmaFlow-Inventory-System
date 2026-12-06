@@ -1,12 +1,15 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getAuth,
+  reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   updateProfile,
   User,
 } from 'firebase/auth';
@@ -412,6 +415,55 @@ export async function sendPasswordRecoveryEmail(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, cleanEmail);
 }
 
+export async function verifyCurrentUserPassword(password: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('No active authenticated session found. Please sign in again.');
+  }
+  const credential = EmailAuthProvider.credential(user.email, password);
+  await reauthenticateWithCredential(user, credential);
+}
+
+export async function changeCurrentUserPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('No active authenticated session found. Please sign in again.');
+  }
+  if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    throw new Error('New password must be at least 8 characters and include letters and numbers.');
+  }
+  if (currentPassword === newPassword) {
+    throw new Error('New password must be different from your current password.');
+  }
+  const credential = EmailAuthProvider.credential(user.email, currentPassword);
+  await reauthenticateWithCredential(user, credential);
+  await updatePassword(user, newPassword);
+  await user.getIdToken(true);
+}
+
+export interface AuthSessionDetails {
+  uid: string;
+  emailVerified: boolean;
+  creationTime: string | null;
+  lastSignInTime: string | null;
+  providers: string[];
+}
+
+export function getCurrentAuthSessionInfo(): AuthSessionDetails | null {
+  const user = auth.currentUser;
+  if (!user) return null;
+  return {
+    uid: user.uid,
+    emailVerified: user.emailVerified,
+    creationTime: user.metadata.creationTime || null,
+    lastSignInTime: user.metadata.lastSignInTime || null,
+    providers: user.providerData.map((p) => p.providerId),
+  };
+}
+
 export async function logoutAccount(): Promise<void> {
   await signOut(auth);
 }
@@ -438,6 +490,10 @@ export function mapAuthErrorMessage(error: unknown): {
     case 'auth/invalid-credential':
       return {
         message: 'Incorrect email or password. Use "Forgot password?" below if you need to recover access.',
+      };
+    case 'auth/requires-recent-login':
+      return {
+        message: 'For your security, please verify your current password before updating credentials.',
       };
     case 'auth/user-not-found':
       return { message: 'No account found with that email address.' };
