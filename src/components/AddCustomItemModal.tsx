@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Plus, X } from 'lucide-react';
 import { CATALOG_CATEGORIES, PHARMA_IMAGE_PRESETS } from '../data/pharmacyCatalog800';
-import { addCustomInventoryItem } from '../services/inventoryService';
+import { addCustomInventoryItem, ImportDestination } from '../services/inventoryService';
 import { InventoryItem, UserProfile } from '../types/pharmacy';
 
 interface AddCustomItemModalProps {
@@ -26,6 +26,7 @@ export const AddCustomItemModal: React.FC<AddCustomItemModalProps> = ({
   const [manufacturer, setManufacturer] = useState('Novartis Pharma');
   const [shelfLocation, setShelfLocation] = useState('A-01');
   const [warehouseQty, setWarehouseQty] = useState('30');
+  const [destination, setDestination] = useState<ImportDestination>('seller_shelf');
   const [minThreshold, setMinThreshold] = useState('12');
   const [unitCost, setUnitCost] = useState('6.50');
   const [unitPrice, setUnitPrice] = useState('9.95');
@@ -64,6 +65,7 @@ export const AddCustomItemModal: React.FC<AddCustomItemModalProps> = ({
         imageUrl,
         shelfLocation,
         warehouseQty: Number(warehouseQty) || 0,
+        destination,
         minThreshold: Number(minThreshold) || 10,
         unitCost: Number(unitCost) || 0,
         unitPrice: Number(unitPrice) || 0,
@@ -269,16 +271,31 @@ export const AddCustomItemModal: React.FC<AddCustomItemModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
-              Manufacturer
-            </label>
-            <input
-              type="text"
-              value={manufacturer}
-              onChange={(e) => setManufacturer(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Manufacturer
+              </label>
+              <input
+                type="text"
+                value={manufacturer}
+                onChange={(e) => setManufacturer(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Initial Stock Destination
+              </label>
+              <select
+                value={destination}
+                onChange={(e) => setDestination(e.target.value as ImportDestination)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              >
+                <option value="seller_shelf">Seller POS Shelf (Ready to Sell)</option>
+                <option value="warehouse">Warehouse Receiving</option>
+              </select>
+            </div>
           </div>
 
           <div className="space-y-2">

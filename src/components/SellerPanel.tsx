@@ -42,7 +42,7 @@ interface SellerPanelProps {
 
 type SellerTab = 'pos' | 'alerts' | 'sales' | 'profile';
 type DisplayMode = 'list' | 'boxes';
-type StockFilter = 'in_stock' | 'low_stock' | 'out_of_stock' | 'all_catalog';
+type StockFilter = 'in_stock' | 'low_stock' | 'out_of_stock';
 type PaymentMethod = 'Cash' | 'Card' | 'Insurance';
 
 interface BasketLine {
@@ -189,7 +189,12 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
         ) {
           return false;
         }
-        if (stockFilter === 'out_of_stock' && item.shelfQty > 0) return false;
+        if (
+          stockFilter === 'out_of_stock' &&
+          !(item.shelfQty === 0 && (item.isSyncedToCloud || item.soldQty > 0 || item.warehouseQty > 0))
+        ) {
+          return false;
+        }
         if (!q) return true;
         return (
           item.name.toLowerCase().includes(q) ||
@@ -200,7 +205,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
           item.batchNumber.toLowerCase().includes(q)
         );
       })
-      .slice(0, 60);
+      .slice(0, 200);
   }, [allItems, categoryFilter, searchQuery, stockFilter]);
 
   const mySales = useMemo(
@@ -701,7 +706,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                           className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
                           <option value="All Categories">
-                            All Categories ({stockFilter === 'in_stock' ? Object.values(categoryCounts).reduce((a, b) => a + b, 0) : allItems.length})
+                            All Categories ({Object.values(categoryCounts).reduce((a, b) => a + b, 0)})
                           </option>
                           {CATALOG_CATEGORIES.filter((c) => c !== 'All Categories').map((cat) => (
                             <option key={cat} value={cat}>
@@ -717,8 +722,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                         >
                           <option value="in_stock">On Shelf (Ready to Sell)</option>
                           <option value="low_stock">Low Shelf Stock</option>
-                          <option value="out_of_stock">Out of Stock</option>
-                          <option value="all_catalog">All 800 Registered Items</option>
+                          <option value="out_of_stock">Out of Stock (Restock Needed)</option>
                         </select>
                       </div>
 
@@ -773,10 +777,16 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
 
                   {/* Catalog Body */}
                   {filteredCatalog.length === 0 ? (
-                    <div className="p-10 text-center space-y-2">
-                      <div className="text-sm font-medium text-slate-900">No matching shelf items</div>
-                      <p className="text-xs text-slate-500">
-                        Try switching the stock filter to &ldquo;All 800 Registered Items&rdquo; or clearing your search query.
+                    <div className="p-10 text-center space-y-2 h-[calc(100dvh-290px)] min-h-[280px] flex flex-col items-center justify-center">
+                      <div className="text-sm font-medium text-slate-900">
+                        {searchQuery.trim()
+                          ? 'No matching items on Seller POS'
+                          : 'No items on Seller POS yet'}
+                      </div>
+                      <p className="text-xs text-slate-500 max-w-sm">
+                        {searchQuery.trim()
+                          ? 'Try clearing your search query or switching the stock filter.'
+                          : 'The Seller counter is currently reset. Imported medications from the Admin Panel will appear here automatically.'}
                       </p>
                     </div>
                   ) : displayMode === 'list' ? (

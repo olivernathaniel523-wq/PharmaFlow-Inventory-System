@@ -207,48 +207,18 @@ function generate800Items(): InventoryItem[] {
     const unitPrice = Number((unitCost * 1.42).toFixed(2));
     const minThreshold = 12 + (idx % 4) * 4;
 
-    // Distribute realistic initial states across the 800 pre-registered items,
-    // making Item #1 (MED-0001) an active ready-to-import/shelve/sell item!
-    let warehouseQty = 0;
-    let shelfQty = 0;
-    let soldQty = 0;
-
-    if (num === 1) {
-      // Item #1 explicitly prepared to highlight Indicate Import -> Put on Shelves -> Sell
-      warehouseQty = 40;
-      shelfQty = 24;
-      soldQty = 12;
-    } else if (num <= 18) {
-      // Low stock alert examples
-      warehouseQty = num % 3 === 0 ? 20 : 0;
-      shelfQty = (num % 7) + 2;
-      soldQty = 25 + num;
-    } else if (num <= 30) {
-      // Recently imported, awaiting shelf placement
-      warehouseQty = 45 + (num % 5) * 15;
-      shelfQty = 0;
-      soldQty = 0;
-    } else if (num <= 240) {
-      // Actively stocked on shelves
-      warehouseQty = (num % 4) * 15;
-      shelfQty = 20 + (num % 6) * 12;
-      soldQty = (num % 9) * 3;
-    } else {
-      // Remaining pre-registered catalog items ready to be imported, shelved, and sold
-      warehouseQty = 0;
-      shelfQty = 0;
-      soldQty = 0;
-    }
+    // All pre-registered catalog items start completely reset at 0 stock
+    // so the Seller POS remains empty until an Admin imports stock.
+    const warehouseQty = 0;
+    const shelfQty = 0;
+    const soldQty = 0;
 
     const expYear = num <= 12 && num % 4 === 0 ? 2027 : 2027 + ((idx % 3) + 1);
     const expMonth = String(((idx * 5) % 12) + 1).padStart(2, '0');
     const expiryDate = `${expYear}-${expMonth}`;
     const batchNumber = `LOT-${String(2600 + ((idx * 13) % 900))}`;
 
-    const stage =
-      warehouseQty === 0 && shelfQty === 0 && soldQty === 0
-        ? 'catalog'
-        : computeStage(warehouseQty, shelfQty, minThreshold);
+    const stage: InventoryStage = 'catalog';
 
     const imageUrl = resolveDefaultProductImage(form, tpl.category);
 

@@ -14,6 +14,7 @@ import {
   resolveDefaultProductImage,
 } from '../data/pharmacyCatalog800';
 import {
+  ImportDestination,
   indicateImport,
   putOnShelf,
   sellItem,
@@ -42,6 +43,7 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
 }) => {
   const [tab, setTab] = useState<ItemActionTab>(initialTab);
   const [importQty, setImportQty] = useState('50');
+  const [importDestination, setImportDestination] = useState<ImportDestination>('seller_shelf');
   const [batchNumber, setBatchNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [importNotes, setImportNotes] = useState('');
@@ -81,6 +83,7 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
     setShelveQty(String(Math.min(20, Math.max(1, item.warehouseQty))));
     setSellQty('1');
     setImportQty('50');
+    setImportDestination('seller_shelf');
     setImportNotes('');
     setShelveNotes('');
     setCustomerRef('');
@@ -104,10 +107,15 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
         quantity: qty,
         batchNumber,
         expiryDate,
+        destination: importDestination,
         notes: importNotes,
         actor,
       });
-      onCompleted(`Imported ${Math.round(qty)} units of ${item.name} into receiving warehouse.`);
+      onCompleted(
+        importDestination === 'seller_shelf'
+          ? `Imported ${Math.round(qty)} units of ${item.name} directly onto Seller POS (Shelf ${item.shelfLocation}).`
+          : `Imported ${Math.round(qty)} units of ${item.name} into warehouse receiving.`
+      );
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to record import.');
@@ -363,9 +371,42 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
 
           {tab === 'import' && (
             <form onSubmit={handleImportSubmit} className="space-y-4">
-              <p className="text-xs text-slate-600">
-                Receive incoming supplier stock into the warehouse receiving dock. Next, transfer units onto active dispensary shelves.
-              </p>
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  Import Destination
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setImportDestination('seller_shelf')}
+                    className={`p-2.5 rounded-lg border text-left transition-colors ${
+                      importDestination === 'seller_shelf'
+                        ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">Put Directly on Seller POS</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Adds straight to Shelf {item.shelfLocation} for immediate selling
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportDestination('warehouse')}
+                    className={`p-2.5 rounded-lg border text-left transition-colors ${
+                      importDestination === 'warehouse'
+                        ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">Hold in Warehouse Receiving</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Store in backroom until shelved later
+                    </div>
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -430,10 +471,14 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {submitting ? 'Recording Import...' : 'Confirm Import Receipt'}
+                  {submitting
+                    ? 'Recording Import...'
+                    : importDestination === 'seller_shelf'
+                    ? 'Import to Seller POS'
+                    : 'Import to Warehouse'}
                 </button>
               </div>
             </form>

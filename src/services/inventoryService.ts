@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -142,15 +143,19 @@ export function subscribeToSales(
   );
 }
 
+export type ImportDestination = 'seller_shelf' | 'warehouse';
+
 export async function indicateImport(params: {
   item: InventoryItem;
   quantity: number;
   batchNumber: string;
   expiryDate: string;
+  destination?: ImportDestination;
   notes?: string;
   actor: UserProfile;
 }): Promise<void> {
   const qty = Math.max(1, Math.round(params.quantity));
+  const destination: ImportDestination = params.destination || 'seller_shelf';
   const itemId = sanitizeId(params.item.itemId);
   const itemRef = doc(db, 'inventory_items', itemId);
   const movementId = buildMovementId('IMP');
@@ -158,17 +163,24 @@ export async function indicateImport(params: {
 
   const batchNumber = (params.batchNumber || params.item.batchNumber).trim().slice(0, 40) || 'LOT-2601';
   const expiryDate = (params.expiryDate || params.item.expiryDate).trim().slice(0, 24) || '2028-12';
-  const notes = (params.notes || 'Supplier shipment received').trim().slice(0, 240);
+  const defaultNote =
+    destination === 'seller_shelf'
+      ? `Imported directly to Seller POS (Shelf ${params.item.shelfLocation})`
+      : 'Supplier shipment received in Warehouse';
+  const notes = (params.notes?.trim() || defaultNote).slice(0, 240);
 
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(itemRef);
       const current = snap.exists() ? (snap.data() as InventoryItem) : params.item;
 
-      const nextWarehouseQty = current.warehouseQty + qty;
+      const nextWarehouseQty =
+        destination === 'warehouse' ? current.warehouseQty + qty : current.warehouseQty;
+      const nextShelfQty =
+        destination === 'seller_shelf' ? current.shelfQty + qty : current.shelfQty;
       const nextStage = computeInventoryStage(
         nextWarehouseQty,
-        current.shelfQty,
+        nextShelfQty,
         current.minThreshold,
         true
       );
@@ -176,6 +188,7 @@ export async function indicateImport(params: {
       if (snap.exists()) {
         tx.update(itemRef, {
           warehouseQty: nextWarehouseQty,
+          shelfQty: nextShelfQty,
           batchNumber,
           expiryDate,
           stage: nextStage,
@@ -195,7 +208,7 @@ export async function indicateImport(params: {
           imageUrl: sanitizeImageUrl(current.imageUrl, current.dosageForm, current.category),
           shelfLocation: current.shelfLocation.slice(0, 40),
           warehouseQty: nextWarehouseQty,
-          shelfQty: current.shelfQty,
+          shelfQty: nextShelfQty,
           soldQty: current.soldQty,
           minThreshold: current.minThreshold,
           unitCost: current.unitCost,
@@ -464,6 +477,7 @@ export async function addCustomInventoryItem(params: {
   imageUrl?: string;
   shelfLocation: string;
   warehouseQty: number;
+  destination?: ImportDestination;
   minThreshold: number;
   unitCost: number;
   unitPrice: number;
@@ -473,9 +487,12 @@ export async function addCustomInventoryItem(params: {
 }): Promise<InventoryItem> {
   const itemId = sanitizeId(`CUSTOM-${Date.now().toString(36).toUpperCase()}`);
   const barcode = sanitizeId(params.barcode, 32);
-  const warehouseQty = Math.max(0, Math.round(params.warehouseQty));
+  const initialQty = Math.max(0, Math.round(params.warehouseQty));
+  const destination: ImportDestination = params.destination || 'seller_shelf';
+  const warehouseQty = destination === 'warehouse' ? initialQty : 0;
+  const shelfQty = destination === 'seller_shelf' ? initialQty : 0;
   const minThreshold = Math.max(1, Math.round(params.minThreshold));
-  const stage = computeInventoryStage(warehouseQty, 0, minThreshold, warehouseQty > 0);
+  const stage = computeInventoryStage(warehouseQty, shelfQty, minThreshold, initialQty > 0);
 
   const itemRef = doc(db, 'inventory_items', itemId);
   const movementId = buildMovementId('REG');
@@ -493,7 +510,7 @@ export async function addCustomInventoryItem(params: {
     imageUrl: sanitizeImageUrl(params.imageUrl, params.dosageForm, params.category),
     shelfLocation: params.shelfLocation.trim().slice(0, 40) || 'A-01',
     warehouseQty,
-    shelfQty: 0,
+    shelfQty,
     soldQty: 0,
     minThreshold,
     unitCost: Math.max(0, Number(params.unitCost.toFixed(2))),
@@ -512,17 +529,20 @@ export async function addCustomInventoryItem(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    if (warehouseQty > 0) {
+    if (initialQty > 0) {
       batch.set(movementRef, {
         movementId,
         itemId,
         barcode,
         itemName: itemData.name,
         action: 'import',
-        quantity: warehouseQty,
+        quantity: initialQty,
         shelfLocation: itemData.shelfLocation,
         batchNumber: itemData.batchNumber,
-        notes: 'Initial registration & warehouse receipt',
+        notes:
+          destination === 'seller_shelf'
+            ? 'Initial registration imported directly to Seller POS shelf'
+            : 'Initial registration & warehouse receipt',
         performedByUid: params.actor.uid,
         performedByName: params.actor.displayName.slice(0, 100),
         workspaceId: WORKSPACE_ID,
@@ -607,7 +627,7 @@ export async function updateThresholdAndShelf(params: {
 }
 
 export async function syncStarterBatchToCloud(actor: UserProfile): Promise<void> {
-  // Explicit user action: syncs 8 representative items (Item #1 + low-stock + imported items)
+  // Explicit user action: syncs 8 representative items (with reset 0 stock)
   const sampleItems = PRE_REGISTERED_800_CATALOG.slice(0, 8);
   try {
     const batch = writeBatch(db);
@@ -646,5 +666,70 @@ export async function syncStarterBatchToCloud(actor: UserProfile): Promise<void>
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'inventory_items');
+  }
+}
+
+export async function resetAllInventoryAndSales(actor: UserProfile): Promise<{
+  clearedItems: number;
+  clearedSales: number;
+  clearedMovements: number;
+}> {
+  try {
+    const itemsSnap = await getDocs(
+      query(collection(db, 'inventory_items'), where('workspaceId', '==', WORKSPACE_ID))
+    );
+    const salesSnap = await getDocs(
+      query(collection(db, 'sales'), where('workspaceId', '==', WORKSPACE_ID))
+    );
+    const movementsSnap = await getDocs(
+      query(collection(db, 'stock_movements'), where('workspaceId', '==', WORKSPACE_ID))
+    );
+
+    const isAdminActor = actor.role === 'admin';
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+    itemsSnap.forEach((docSnap) => {
+      if (isAdminActor) {
+        ops.push((b) => b.delete(docSnap.ref));
+      } else {
+        ops.push((b) =>
+          b.update(docSnap.ref, {
+            warehouseQty: 0,
+            shelfQty: 0,
+            soldQty: 0,
+            stage: 'catalog',
+            updatedByUid: actor.uid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+
+    if (isAdminActor) {
+      salesSnap.forEach((docSnap) => {
+        ops.push((b) => b.delete(docSnap.ref));
+      });
+      movementsSnap.forEach((docSnap) => {
+        ops.push((b) => b.delete(docSnap.ref));
+      });
+    }
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const chunk = ops.slice(i, i + CHUNK_SIZE);
+      for (const applyOp of chunk) {
+        applyOp(batch);
+      }
+      await batch.commit();
+    }
+
+    return {
+      clearedItems: itemsSnap.size,
+      clearedSales: isAdminActor ? salesSnap.size : 0,
+      clearedMovements: isAdminActor ? movementsSnap.size : 0,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'inventory_items');
   }
 }

@@ -6,24 +6,22 @@ import {
   Bell,
   Boxes,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  CloudUpload,
   History,
   LayoutDashboard,
   LogOut,
-  Menu,
+  Maximize2,
+  Minimize2,
   PackageCheck,
   PackagePlus,
   Plus,
   ScanBarcode,
-  Search,
   ShoppingBag,
   Users,
   Warehouse,
   X,
 } from 'lucide-react';
 import { AddCustomItemModal } from './components/AddCustomItemModal';
+import { AdminInventoryPanel, getDaysUntilExpiry } from './components/AdminInventoryPanel';
 import { AuthScreen } from './components/AuthScreen';
 import { BarcodeGraphic } from './components/BarcodeGraphic';
 import { BarcodeScannerModal } from './components/BarcodeScannerModal';
@@ -31,7 +29,7 @@ import { ItemActionModal, ItemActionTab } from './components/ItemActionModal';
 import { ItemThumbnail } from './components/ItemThumbnail';
 import { SellerManagementPanel } from './components/SellerManagementPanel';
 import { SellerPanel } from './components/SellerPanel';
-import { CATALOG_CATEGORIES, PRE_REGISTERED_800_CATALOG } from './data/pharmacyCatalog800';
+import { PRE_REGISTERED_800_CATALOG } from './data/pharmacyCatalog800';
 import { auth } from './lib/firebase';
 import {
   ensureUserProfile,
@@ -40,39 +38,20 @@ import {
   logoutAccount,
 } from './services/authService';
 import {
+  resetAllInventoryAndSales,
   sellItem,
   subscribeToLiveInventory,
   subscribeToSales,
   subscribeToStockMovements,
-  syncStarterBatchToCloud,
 } from './services/inventoryService';
 import {
   InventoryItem,
-  InventoryStage,
   SaleRecord,
   StockMovement,
   UserProfile,
 } from './types/pharmacy';
 
-type NavTab = 'overview' | 'catalog' | 'alerts' | 'pos' | 'movements' | 'sellers';
-type StageFilter = 'all' | InventoryStage;
-
-const PAGE_SIZE = 25;
-
-function stageLabel(stage: InventoryStage): { text: string; className: string } {
-  switch (stage) {
-    case 'on_shelf':
-      return { text: 'On Shelf', className: 'text-emerald-700' };
-    case 'imported':
-      return { text: 'In Receiving', className: 'text-sky-700' };
-    case 'low_stock':
-      return { text: 'Low Stock', className: 'text-amber-700 font-semibold' };
-    case 'out_of_stock':
-      return { text: 'Out of Stock', className: 'text-red-700 font-semibold' };
-    default:
-      return { text: 'Registered', className: 'text-slate-500' };
-  }
-}
+type NavTab = 'catalog' | 'overview' | 'alerts' | 'pos' | 'movements' | 'sellers';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -85,14 +64,9 @@ export default function App() {
   const [sales, setSales] = useState<SaleRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>('catalog');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  // Catalog filters & pagination
-  const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All Categories');
-  const [stageFilter, setStageFilter] = useState<StageFilter>('all');
-  const [currentPage, setCurrentPage] = useState(1);
+  const [maximized, setMaximized] = useState(false);
 
   // Modals & notifications
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -100,7 +74,7 @@ export default function App() {
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
   const [selectedActionTab, setSelectedActionTab] = useState<ItemActionTab>('import');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [syncingStarter, setSyncingStarter] = useState(false);
+  const [resettingInventory, setResettingInventory] = useState(false);
 
   // POS Quick Checkout state
   const [posSearch, setPosSearch] = useState('');
@@ -235,12 +209,28 @@ export default function App() {
     let totalSoldUnits = 0;
     let stockedSkuCount = 0;
     let syncedCloudCount = 0;
+    let inventoryCostValue = 0;
+    let expiredCount = 0;
+    let expiring30Count = 0;
+    let expiring12mCount = 0;
 
     for (const item of allItems) {
       totalShelfUnits += item.shelfQty;
       totalWarehouseUnits += item.warehouseQty;
       totalSoldUnits += item.soldQty;
-      if (item.shelfQty > 0 || item.warehouseQty > 0) stockedSkuCount++;
+      inventoryCostValue += (item.unitCost || 0) * (item.shelfQty + item.warehouseQty);
+      if (item.shelfQty > 0 || item.warehouseQty > 0) {
+        stockedSkuCount++;
+        const days = getDaysUntilExpiry(item.expiryDate);
+        if (days !== null) {
+          if (days <= 0) {
+            expiredCount++;
+          } else {
+            if (days <= 30) expiring30Count++;
+            if (days <= 365) expiring12mCount++;
+          }
+        }
+      }
       if (item.isSyncedToCloud) syncedCloudCount++;
     }
 
@@ -255,39 +245,12 @@ export default function App() {
       alertCount: lowStockAlerts.length,
       syncedCloudCount,
       totalRevenue,
+      inventoryCostValue,
+      expiredCount,
+      expiring30Count,
+      expiring12mCount,
     };
   }, [allItems, lowStockAlerts.length, sales]);
-
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return allItems.filter((item) => {
-      if (categoryFilter !== 'All Categories' && item.category !== categoryFilter) {
-        return false;
-      }
-      if (stageFilter !== 'all' && item.stage !== stageFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.genericName.toLowerCase().includes(q) ||
-        item.barcode.toLowerCase().includes(q) ||
-        item.itemId.toLowerCase().includes(q) ||
-        item.shelfLocation.toLowerCase().includes(q)
-      );
-    });
-  }, [allItems, categoryFilter, searchQuery, stageFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedItems = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredItems.slice(start, start + PAGE_SIZE);
-  }, [filteredItems, safePage]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, categoryFilter, stageFilter]);
 
   const spotlightItem = useMemo(
     () => allItems.find((i) => i.itemId === 'MED-0001') || allItems[0],
@@ -345,16 +308,18 @@ export default function App() {
     }
   };
 
-  const handleSyncStarterBatch = async () => {
+  const handleResetAllInventory = async () => {
     if (!userProfile) return;
-    setSyncingStarter(true);
+    setResettingInventory(true);
     try {
-      await syncStarterBatchToCloud(userProfile);
-      showToast('Starter batch of 8 showcase items synced to live cloud database.');
+      const res = await resetAllInventoryAndSales(userProfile);
+      showToast(
+        `Reset complete: cleared ${res.clearedItems} live item(s), ${res.clearedSales} sale(s), and ${res.clearedMovements} movement log(s). Seller POS is now empty.`
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not sync starter batch.');
+      showToast(err instanceof Error ? err.message : 'Could not reset inventory and seller stock.');
     } finally {
-      setSyncingStarter(false);
+      setResettingInventory(false);
     }
   };
 
@@ -412,201 +377,268 @@ export default function App() {
   }
 
   const navItems: { id: NavTab; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'catalog', label: `Catalog (${allItems.length})`, icon: <Boxes className="w-4 h-4" /> },
+    { id: 'catalog', label: 'Inventory & Stock', icon: <Boxes className="w-4 h-4" /> },
+    { id: 'overview', label: 'Dispensary Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     {
       id: 'alerts',
-      label: 'Low-Stock Alerts',
+      label: 'Expiry & Stock Alerts',
       icon: <Bell className="w-4 h-4" />,
       count: metrics.alertCount,
     },
-    { id: 'pos', label: 'POS & Dispensing', icon: <ShoppingBag className="w-4 h-4" /> },
+    { id: 'pos', label: 'POS Stock', icon: <ShoppingBag className="w-4 h-4" /> },
     { id: 'movements', label: 'Movement Log', icon: <History className="w-4 h-4" /> },
-    { id: 'sellers', label: 'Sellers', icon: <Users className="w-4 h-4" /> },
+    { id: 'sellers', label: 'Sellers & Access', icon: <Users className="w-4 h-4" /> },
   ];
 
   const pageTitleMap: Record<NavTab, string> = {
+    catalog: 'Inventory & Batches',
     overview: 'Dispensary Overview',
-    catalog: '800-Item Pre-Registered Formulary',
-    alerts: 'Low-Stock & Reorder Alerts',
-    pos: 'Point-of-Sale Barcode Dispensing',
+    alerts: 'Expiry & Low-Stock Alerts',
+    pos: 'POS Stock & Dispensing',
     movements: 'Real-Time Stock Movement Log',
-    sellers: 'Seller Account Registration & Management',
+    sellers: 'Sellers & Counter Access',
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
-      {/* Mobile Drawer Backdrop */}
+    <div className="h-dvh overflow-hidden bg-slate-50 text-slate-900 flex">
+      {/* Tablet & Mobile Drawer Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/50 xl:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
-      {/* Left Sidebar Navigation */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-[252px] bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="p-4 space-y-6">
-          {/* Brand */}
-          <div className="flex items-center justify-between px-2 pt-1">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                Rx
+      {/* Left Dark Navy Admin Sidebar */}
+      {(!maximized || mobileMenuOpen) && (
+        <aside
+          className={`fixed inset-y-0 left-0 z-40 w-[236px] bg-[#0b1629] text-slate-100 flex flex-col justify-between border-r border-slate-800/80 transition-transform duration-200 shrink-0 ${
+            !maximized ? 'xl:static xl:translate-x-0' : ''
+          } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
+        >
+          <div className="p-4 space-y-6">
+            {/* Brand Header */}
+            <div className="flex items-center justify-between px-2 pt-1">
+              <div className="min-w-0">
+                <div className="text-base font-bold tracking-tight text-white truncate">
+                  MedShelf Rx
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  Admin &amp; Counter Access
+                </div>
               </div>
-              <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
-                MedShelf Rx
-              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="xl:hidden p-1.5 text-slate-400 hover:text-white rounded-md"
+                aria-label="Close navigation"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Sectioned Navigation */}
+            <div className="space-y-2">
+              <div className="px-2.5 text-[11px] font-medium text-slate-400">
+                Admin Console
+              </div>
+              <nav className="space-y-1">
+                {navItems.map((nav) => {
+                  const isActive = activeTab === nav.id;
+                  return (
+                    <button
+                      key={nav.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(nav.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        isActive
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {nav.icon}
+                        <span>{nav.label}</span>
+                      </span>
+                      {typeof nav.count === 'number' && nav.count > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-mono tabular-nums ${
+                            isActive
+                              ? 'bg-white/20 text-white'
+                              : 'bg-slate-800 text-slate-200'
+                          }`}
+                        >
+                          {nav.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
+
+          {/* Bottom Admin Profile & Sign Out */}
+          <div className="p-4 border-t border-slate-800/90 space-y-3">
+            <div className="flex items-center gap-2.5 px-1">
+              <img
+                src="/src/assets/images/avatar_lead_pharmacist_1796551726553.jpg"
+                alt={userProfile.displayName}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-full object-cover border border-slate-700 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-white truncate">
+                  {userProfile.displayName}
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  {userProfile.email} · {userProfile.role === 'admin' ? 'Admin' : 'Pharmacist'}
+                </div>
+              </div>
             </div>
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden p-1 text-slate-500 hover:text-slate-900"
-              aria-label="Close navigation"
+              onClick={() => void logoutAccount()}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-200 bg-white/5 hover:bg-white/10 border border-slate-700/80 rounded-lg transition-colors whitespace-nowrap"
             >
-              <X className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
             </button>
           </div>
-
-          {/* Nav Links */}
-          <nav className="space-y-1">
-            {navItems.map((nav) => {
-              const isActive = activeTab === nav.id;
-              return (
-                <button
-                  key={nav.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(nav.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-teal-50 text-teal-800'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    {nav.icon}
-                    <span>{nav.label}</span>
-                  </span>
-                  {typeof nav.count === 'number' && nav.count > 0 && (
-                    <span className="text-xs font-mono tabular-nums text-amber-700 font-semibold">
-                      {nav.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Workflow Guide */}
-          <div className="px-3 py-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-            <div className="text-xs font-semibold text-slate-800">Stock Workflow</div>
-            <div className="text-xs text-slate-600 leading-relaxed">
-              1. Indicate Import (Dock)
-              <br />
-              2. Put on Shelves (Bin)
-              <br />
-              3. Sell at Counter (POS)
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom User Profile */}
-        <div className="p-4 border-t border-slate-200 space-y-3">
-          <div className="flex items-center gap-3">
-            <img
-              src="/src/assets/images/avatar_lead_pharmacist_1796551726553.jpg"
-              alt={userProfile.displayName}
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-slate-900 truncate">
-                {userProfile.displayName}
-              </div>
-              <div className="text-xs text-slate-500 truncate">
-                {userProfile.role === 'admin' ? 'Admin' : 'Pharmacist'} · Verified
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => void logoutAccount()}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign Out
-          </button>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar Contract */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sticky top-0 z-20">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* Non-Overlapping Top Header Bar */}
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-5 lg:px-6 h-13 flex items-center justify-between gap-3 shrink-0 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-              className="lg:hidden p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="xl:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Menu className="w-5 h-5" />
+              {mobileMenuOpen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Hide Sidebar</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Show Sidebar</span>
+                </>
+              )}
             </button>
-            <div className="flex items-center gap-2 text-sm text-slate-500 min-w-0">
+
+            <button
+              type="button"
+              onClick={() => setMaximized((prev) => !prev)}
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              {maximized ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  Show Sidebar
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  Maximize
+                </>
+              )}
+            </button>
+
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 min-w-0">
               <span className="hidden sm:inline whitespace-nowrap">Admin Panel</span>
               <span className="hidden sm:inline" aria-hidden="true">/</span>
-              <h1 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+              <span className="font-semibold text-slate-900 truncate">
                 {pageTitleMap[activeTab]}
-              </h1>
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setAddCustomOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              onClick={() => setActiveTab('alerts')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
-              New Item
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Expiry &amp; Stock Alerts</span>
+              <span className="font-mono tabular-nums">({lowStockAlerts.length})</span>
             </button>
+
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <ScanBarcode className="w-4 h-4" />
+              <ScanBarcode className="w-3.5 h-3.5" />
               Scan Barcode
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAddCustomOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Product
             </button>
           </div>
         </header>
 
-        {/* Live Action Toast */}
-        {toastMsg && (
-          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 flex items-center justify-between gap-3 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>{toastMsg}</span>
+        {/* Scrollable Workspace Content */}
+        <div className="flex-1 overflow-y-auto">
+          {/* Live Action Toast */}
+          {toastMsg && (
+            <div className="mx-4 sm:mx-6 mt-4 flex items-center justify-between gap-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>{toastMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToastMsg(null)}
+                className="text-emerald-700 hover:text-emerald-900"
+                aria-label="Dismiss message"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setToastMsg(null)}
-              className="text-emerald-700 hover:text-emerald-900"
-              aria-label="Dismiss message"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+          )}
 
-        {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto space-y-6">
+          {/* Main Viewport */}
+          <main className="p-4 sm:p-5 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5">
+            {/* Unacknowledged Alert Notice Banner */}
+            {lowStockAlerts.length > 0 && activeTab !== 'alerts' && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 bg-rose-50/90 border border-rose-200 rounded-xl text-xs text-rose-800">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="truncate">
+                    <span className="font-semibold tabular-nums">{lowStockAlerts.length}</span>{' '}
+                    inventory alert(s): {lowStockAlerts[0].name} ({lowStockAlerts[0].itemId}) is at{' '}
+                    <span className="font-semibold tabular-nums">{lowStockAlerts[0].shelfQty}</span>{' '}
+                    on shelf {lowStockAlerts[0].shelfLocation}
+                    {lowStockAlerts.length > 1
+                      ? ` and ${lowStockAlerts.length - 1} more stock warnings.`
+                      : '.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('alerts')}
+                  className="font-semibold text-rose-800 hover:text-rose-950 underline whitespace-nowrap shrink-0 self-end sm:self-auto"
+                >
+                  Review Alerts
+                </button>
+              </div>
+            )}
+
           {/* OVERVIEW TAB */}
           {activeTab === 'overview' && (
             <>
@@ -835,16 +867,15 @@ export default function App() {
                   ) : movements.length === 0 ? (
                     <div className="p-6 text-center space-y-3">
                       <p className="text-xs text-slate-600">
-                        No live transactions recorded yet. Import, put on shelf, or sell any item—or sync the starter showcase batch to begin.
+                        No live transactions recorded yet. Open Inventory &amp; Stock to import items directly onto the Seller POS shelf.
                       </p>
                       <button
                         type="button"
-                        disabled={syncingStarter}
-                        onClick={() => void handleSyncStarterBatch()}
+                        onClick={() => setActiveTab('catalog')}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg"
                       >
-                        <CloudUpload className="w-3.5 h-3.5" />
-                        {syncingStarter ? 'Syncing...' : 'Sync Starter Showcase Batch'}
+                        <PackagePlus className="w-3.5 h-3.5" />
+                        Go to Inventory &amp; Stock
                       </button>
                     </div>
                   ) : (
@@ -878,241 +909,22 @@ export default function App() {
             </>
           )}
 
-          {/* 800-ITEM CATALOG TAB */}
+          {/* INVENTORY & BATCHES TAB */}
           {activeTab === 'catalog' && (
-            <div className="space-y-4">
-              {/* Filter Toolbar */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                <div className="flex flex-col md:flex-row gap-3">
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search 800 items by medication, generic name, barcode (8901...), SKU, or shelf bin..."
-                      className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                    />
-                  </div>
-                  <select
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  >
-                    {CATALOG_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setAddCustomOpen(true)}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Custom Item
-                  </button>
-                </div>
-
-                {/* Stage Filter Tabs */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                    {(
-                      [
-                        { id: 'all', label: 'All Items' },
-                        { id: 'on_shelf', label: 'On Shelf' },
-                        { id: 'imported', label: 'In Receiving' },
-                        { id: 'low_stock', label: 'Low Stock' },
-                        { id: 'out_of_stock', label: 'Out of Stock' },
-                        { id: 'catalog', label: 'Ready to Import' },
-                      ] as { id: StageFilter; label: string }[]
-                    ).map((tabItem) => (
-                      <button
-                        key={tabItem.id}
-                        type="button"
-                        onClick={() => setStageFilter(tabItem.id)}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                          stageFilter === tabItem.id
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {tabItem.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="text-xs text-slate-500 tabular-nums">
-                    Showing {filteredItems.length} of {allItems.length} registered items
-                  </div>
-                </div>
-              </div>
-
-              {/* High-Density Inventory Table (Desktop) */}
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                        <th className="py-3 px-4">SKU / Barcode</th>
-                        <th className="py-3 px-4">Medication &amp; Generic</th>
-                        <th className="py-3 px-4">Shelf</th>
-                        <th className="py-3 px-4 text-right">Warehouse</th>
-                        <th className="py-3 px-4 text-right">On Shelf</th>
-                        <th className="py-3 px-4 text-right">Sold</th>
-                        <th className="py-3 px-4 text-right">Price</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 text-sm">
-                      {paginatedItems.length === 0 ? (
-                        <tr>
-                          <td colSpan={9} className="py-10 text-center text-xs text-slate-500">
-                            No items match your current filter. Try clearing the search query.
-                          </td>
-                        </tr>
-                      ) : (
-                        paginatedItems.map((item) => {
-                          const st = stageLabel(item.stage);
-                          return (
-                            <tr key={item.itemId} className="hover:bg-slate-50/80 transition-colors">
-                              <td className="py-2.5 px-4 whitespace-nowrap">
-                                <div className="text-xs font-mono font-medium text-slate-900">
-                                  {item.itemId}
-                                </div>
-                                <div className="text-[11px] font-mono text-slate-500 tabular-nums">
-                                  {item.barcode}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-4 min-w-[260px]">
-                                <div className="flex items-center gap-3">
-                                  <button
-                                    type="button"
-                                    onClick={() => openActionModal(item, 'settings')}
-                                    title="Click to inspect or change item photo"
-                                    className="shrink-0 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600"
-                                  >
-                                    <ItemThumbnail
-                                      src={item.imageUrl}
-                                      alt={item.name}
-                                      size="sm"
-                                    />
-                                  </button>
-                                  <div className="min-w-0">
-                                    <div className="text-sm font-medium text-slate-900">
-                                      {item.name}
-                                    </div>
-                                    <div className="text-xs text-slate-500">
-                                      {item.genericName} · {item.category}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-4 font-mono text-xs text-slate-700 whitespace-nowrap">
-                                {item.shelfLocation}
-                              </td>
-                              <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums text-slate-700">
-                                {item.warehouseQty}
-                              </td>
-                              <td
-                                className={`py-2.5 px-4 text-right font-mono text-xs font-semibold tabular-nums ${
-                                  item.shelfQty === 0
-                                    ? 'text-slate-400'
-                                    : item.shelfQty <= item.minThreshold
-                                    ? 'text-amber-700'
-                                    : 'text-emerald-700'
-                                }`}
-                              >
-                                {item.shelfQty}
-                              </td>
-                              <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums text-slate-600">
-                                {item.soldQty}
-                              </td>
-                              <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums text-slate-900">
-                                ₱{item.unitPrice.toFixed(2)}
-                              </td>
-                              <td className="py-2.5 px-4 whitespace-nowrap">
-                                <span className={`text-xs ${st.className}`}>{st.text}</span>
-                              </td>
-                              <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => openActionModal(item, 'import')}
-                                    className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
-                                  >
-                                    Import
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openActionModal(item, 'shelve')}
-                                    className="px-2.5 py-1 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded"
-                                  >
-                                    Shelve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openActionModal(item, 'sell')}
-                                    className="px-2.5 py-1 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded"
-                                  >
-                                    Sell
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Pagination Controls */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 bg-slate-50 text-xs text-slate-600">
-                  <div className="tabular-nums">
-                    Page {safePage} of {totalPages} ({filteredItems.length} items)
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={safePage <= 1}
-                      onClick={() => setCurrentPage(1)}
-                      className="px-2.5 py-1.5 bg-white border border-slate-300 rounded disabled:opacity-40 hover:bg-slate-100"
-                    >
-                      First
-                    </button>
-                    <button
-                      type="button"
-                      disabled={safePage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded disabled:opacity-40 hover:bg-slate-100"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      Prev
-                    </button>
-                    <button
-                      type="button"
-                      disabled={safePage >= totalPages}
-                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded disabled:opacity-40 hover:bg-slate-100"
-                    >
-                      Next
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={safePage >= totalPages}
-                      onClick={() => setCurrentPage(totalPages)}
-                      className="px-2.5 py-1.5 bg-white border border-slate-300 rounded disabled:opacity-40 hover:bg-slate-100"
-                    >
-                      Last
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <AdminInventoryPanel
+              allItems={allItems}
+              inventoryCostValue={metrics.inventoryCostValue}
+              expiredCount={metrics.expiredCount}
+              expiring30Count={metrics.expiring30Count}
+              expiring12mCount={metrics.expiring12mCount}
+              lowStockCount={metrics.alertCount}
+              totalShelfUnits={metrics.totalShelfUnits}
+              resettingInventory={resettingInventory}
+              onResetInventory={handleResetAllInventory}
+              onOpenScanner={() => setScannerOpen(true)}
+              onOpenAddCustom={() => setAddCustomOpen(true)}
+              onOpenActionModal={openActionModal}
+            />
           )}
 
           {/* LOW-STOCK ALERTS TAB */}
@@ -1454,7 +1266,8 @@ export default function App() {
               onNotify={(msg) => showToast(msg)}
             />
           )}
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* Modals */}
