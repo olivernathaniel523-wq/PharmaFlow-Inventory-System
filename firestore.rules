@@ -42,20 +42,46 @@ service cloud.firestore {
       );
     }
 
-    function isActiveStaff() {
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isManager() {
       return isAdmin() || (
         isVerifiedUser() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        hasUserDoc() &&
+        userDoc().role in ['admin', 'pharmacist'] &&
+        (!('status' in userDoc()) || userDoc().status == 'active')
       );
+    }
+
+    function isActiveSeller() {
+      return isVerifiedUser() &&
+        hasUserDoc() &&
+        userDoc().role == 'seller' &&
+        (!('status' in userDoc()) || userDoc().status == 'active');
+    }
+
+    function isActiveStaff() {
+      return isManager() || isActiveSeller();
     }
 
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'workspaceId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'licenseNumber', 'workspaceId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'status', 'registeredByUid',
+          'licenseNumber', 'workspaceId', 'createdAt', 'updatedAt'
+        ])
         && data.uid is string && data.uid == userId && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
-        && data.role in ['admin', 'pharmacist']
+        && data.role in ['admin', 'pharmacist', 'seller']
+        && (!('status' in data) || data.status in ['active', 'disabled'])
+        && (!('registeredByUid' in data) || (data.registeredByUid is string && data.registeredByUid.size() <= 128 && data.registeredByUid.matches('^[a-zA-Z0-9_\\-]+$')))
         && (!('licenseNumber' in data) || (data.licenseNumber is string && data.licenseNumber.size() <= 64))
         && data.workspaceId is string && data.workspaceId == 'main-pharmacy'
         && data.createdAt is timestamp
@@ -148,20 +174,32 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Users collection (PII isolated)
+    // Users collection (PII isolated; managers can register & manage seller accounts)
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin() && resource.data.workspaceId == 'main-pharmacy';
+      allow get: if isValidId(userId) && (isOwner(userId) || isManager());
+      allow list: if isManager() && resource.data.workspaceId == 'main-pharmacy';
       allow create: if isValidId(userId)
-        && isSignedIn()
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
-        && incoming().email == request.auth.token.email
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (incoming().role == 'pharmacist') ||
-          (incoming().role == 'admin' && isBootstrappedAdmin())
+          // Self-registration for admin/pharmacist portal
+          (
+            isSignedIn()
+            && isOwner(userId)
+            && incoming().email == request.auth.token.email
+            && (
+              (incoming().role == 'pharmacist') ||
+              (incoming().role == 'admin' && isBootstrappedAdmin())
+            )
+          ) ||
+          // Admin/Manager pre-registering a Seller account from the Admin Panel
+          (
+            isManager()
+            && incoming().role == 'seller'
+            && (!('status' in incoming()) || incoming().status == 'active')
+            && incoming().registeredByUid == request.auth.uid
+          )
         );
       allow update: if isValidId(userId)
         && isVerifiedUser()
@@ -171,9 +209,10 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'licenseNumber', 'updatedAt'])) ||
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'licenseNumber', 'role', 'updatedAt']))
+          (isManager() && existing().role == 'seller' && incoming().role == 'seller' && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'licenseNumber', 'status', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'licenseNumber', 'role', 'status', 'updatedAt']))
         );
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && (isAdmin() || (isManager() && existing().role == 'seller'));
     }
 
     // Admins lookup collection
@@ -188,23 +227,28 @@ service cloud.firestore {
       allow get: if isValidId(itemId) && isActiveStaff();
       allow list: if isActiveStaff() && resource.data.workspaceId == 'main-pharmacy';
       allow create: if isValidId(itemId)
-        && isActiveStaff()
         && isValidInventoryItem(incoming(), itemId)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isManager() ||
+          (isActiveSeller() && incoming().soldQty >= 1)
+        );
       allow update: if isValidId(itemId)
-        && isActiveStaff()
         && isValidInventoryItem(incoming(), itemId)
         && incoming().itemId == existing().itemId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          (isManager() && incoming().diff(existing()).affectedKeys().hasOnly([
             'warehouseQty', 'shelfQty', 'soldQty', 'shelfLocation', 'imageUrl',
             'batchNumber', 'expiryDate', 'minThreshold', 'unitCost', 'unitPrice',
             'stage', 'updatedByUid', 'updatedAt'
-          ])
+          ])) ||
+          (isActiveSeller() && incoming().shelfQty <= existing().shelfQty && incoming().soldQty >= existing().soldQty && incoming().diff(existing()).affectedKeys().hasOnly([
+            'shelfQty', 'soldQty', 'stage', 'updatedByUid', 'updatedAt'
+          ]))
         );
       allow delete: if isValidId(itemId) && isAdmin();
     }
@@ -214,9 +258,12 @@ service cloud.firestore {
       allow get: if isValidId(movementId) && isActiveStaff();
       allow list: if isActiveStaff() && resource.data.workspaceId == 'main-pharmacy';
       allow create: if isValidId(movementId)
-        && isActiveStaff()
         && isValidStockMovement(incoming(), movementId)
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          isManager() ||
+          (isActiveSeller() && incoming().action == 'sell')
+        );
       allow update, delete: if isValidId(movementId) && isAdmin();
     }
 

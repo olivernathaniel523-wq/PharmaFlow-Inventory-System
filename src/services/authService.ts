@@ -1,5 +1,7 @@
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  getAuth,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -8,10 +10,23 @@ import {
   updateProfile,
   User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import {
   auth,
   db,
+  firebaseConfig,
   googleAuthProvider,
   handleFirestoreError,
   OperationType,
@@ -19,11 +34,18 @@ import {
 import { UserProfile } from '../types/pharmacy';
 
 const REMEMBERED_ACCOUNTS_KEY = 'medshelf_remembered_accounts_v1';
+const SECONDARY_APP_NAME = 'seller-provisioning';
 
 export interface RememberedAccountHint {
   maskedEmail: string;
   displayName: string;
   lastSeenAt: string;
+}
+
+function getSecondaryAuth() {
+  const existing = getApps().find((a) => a.name === SECONDARY_APP_NAME);
+  const secondaryApp = existing || initializeApp(firebaseConfig, SECONDARY_APP_NAME);
+  return getAuth(secondaryApp);
 }
 
 export function maskEmailAddress(email: string): string {
@@ -42,7 +64,9 @@ export function saveRememberedAccountHint(email: string, displayName: string): v
     const list: RememberedAccountHint[] = raw ? JSON.parse(raw) : [];
     const maskedEmail = maskEmailAddress(email);
     const filtered = list.filter(
-      (item) => item.maskedEmail !== maskedEmail && item.displayName.toLowerCase() !== displayName.toLowerCase()
+      (item) =>
+        item.maskedEmail !== maskedEmail &&
+        item.displayName.toLowerCase() !== displayName.toLowerCase()
     );
     filtered.unshift({
       maskedEmail,
@@ -66,6 +90,17 @@ export function getRememberedAccountHints(): RememberedAccountHint[] {
   }
 }
 
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const path = `users/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as UserProfile;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
 export async function ensureUserProfile(
   user: User,
   preferredName?: string,
@@ -74,7 +109,7 @@ export async function ensureUserProfile(
   const path = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   const cleanEmail = (user.email || '').trim().slice(0, 160);
-  const cleanName = (preferredName || user.displayName || cleanEmail.split('@')[0] || 'Pharmacist')
+  const cleanName = (preferredName || user.displayName || cleanEmail.split('@')[0] || 'Admin')
     .trim()
     .slice(0, 100);
   const isBootstrappedAdmin =
@@ -83,8 +118,7 @@ export async function ensureUserProfile(
   try {
     const existingSnap = await getDoc(userRef);
     if (existingSnap.exists()) {
-      const existingData = existingSnap.data() as UserProfile;
-      return existingData;
+      return existingSnap.data() as UserProfile;
     }
 
     const payload: Record<string, unknown> = {
@@ -92,6 +126,7 @@ export async function ensureUserProfile(
       email: cleanEmail,
       displayName: cleanName,
       role: isBootstrappedAdmin ? 'admin' : 'pharmacist',
+      status: 'active',
       workspaceId: 'main-pharmacy',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -111,6 +146,7 @@ export async function ensureUserProfile(
       email: cleanEmail,
       displayName: cleanName,
       role: isBootstrappedAdmin ? 'admin' : 'pharmacist',
+      status: 'active',
       licenseNumber: trimmedLicense,
       workspaceId: 'main-pharmacy',
     };
@@ -119,7 +155,7 @@ export async function ensureUserProfile(
   }
 }
 
-export async function registerAccountWithEmail(params: {
+export async function registerAdminAccountWithEmail(params: {
   fullName: string;
   email: string;
   password: string;
@@ -139,21 +175,163 @@ export async function registerAccountWithEmail(params: {
   return user;
 }
 
-export async function loginWithEmail(email: string, password: string): Promise<User> {
+export async function registerSellerByAdmin(params: {
+  fullName: string;
+  email: string;
+  password: string;
+  badgeId?: string;
+  adminUid: string;
+}): Promise<UserProfile> {
+  const email = params.email.trim().toLowerCase();
+  const fullName = params.fullName.trim().slice(0, 100);
+  const secondaryAuth = getSecondaryAuth();
+
+  let sellerUid = '';
+  try {
+    const credential = await createUserWithEmailAndPassword(secondaryAuth, email, params.password);
+    const sellerUser = credential.user;
+    sellerUid = sellerUser.uid;
+    await updateProfile(sellerUser, { displayName: fullName });
+    await sendEmailVerification(sellerUser);
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+
+  // Ensure primary app remains untouched
+  void getApp();
+
+  const path = `users/${sellerUid}`;
+  const sellerRef = doc(db, 'users', sellerUid);
+  const badge = params.badgeId?.trim().slice(0, 64);
+
+  const payload: Record<string, unknown> = {
+    uid: sellerUid,
+    email,
+    displayName: fullName,
+    role: 'seller',
+    status: 'active',
+    registeredByUid: params.adminUid,
+    workspaceId: 'main-pharmacy',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (badge) {
+    payload.licenseNumber = badge;
+  }
+
+  try {
+    await setDoc(sellerRef, payload);
+    return {
+      uid: sellerUid,
+      email,
+      displayName: fullName,
+      role: 'seller',
+      status: 'active',
+      registeredByUid: params.adminUid,
+      licenseNumber: badge,
+      workspaceId: 'main-pharmacy',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeToRegisteredSellers(
+  onData: (sellers: UserProfile[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'users';
+  const q = query(
+    collection(db, path),
+    where('workspaceId', '==', 'main-pharmacy'),
+    limit(150)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const sellers: UserProfile[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as UserProfile;
+        if (data.role === 'seller') {
+          sellers.push(data);
+        }
+      });
+      sellers.sort((a, b) => a.displayName.localeCompare(b.displayName));
+      onData(sellers);
+    },
+    (error) => {
+      if (onError && error instanceof Error) {
+        onError(error);
+      }
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function updateSellerAccountStatus(
+  sellerUid: string,
+  status: 'active' | 'disabled'
+): Promise<void> {
+  const path = `users/${sellerUid}`;
+  try {
+    await updateDoc(doc(db, 'users', sellerUid), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeSellerProfile(sellerUid: string): Promise<void> {
+  const path = `users/${sellerUid}`;
+  try {
+    await deleteDoc(doc(db, 'users', sellerUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loginAccountWithEmail(email: string, password: string): Promise<User> {
   const cleanEmail = email.trim().toLowerCase();
   const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
   const user = credential.user;
-  saveRememberedAccountHint(cleanEmail, user.displayName || cleanEmail.split('@')[0] || 'Staff');
+
+  const profile = await fetchUserProfile(user.uid);
+  if (!profile) {
+    await signOut(auth);
+    throw new Error(
+      'No active staff profile found for this email. Ask an Admin to register your account first.'
+    );
+  }
+  if (profile.status === 'disabled') {
+    await signOut(auth);
+    throw new Error(
+      'This account is currently disabled. Contact your Admin to re-enable access.'
+    );
+  }
+
+  saveRememberedAccountHint(cleanEmail, profile.displayName || cleanEmail.split('@')[0] || 'Staff');
   return user;
 }
 
-export async function loginWithGoogle(): Promise<User> {
+export async function loginWithGoogleForAdmin(): Promise<User> {
   const credential = await signInWithPopup(auth, googleAuthProvider);
   const user = credential.user;
-  if (user.email) {
-    saveRememberedAccountHint(user.email, user.displayName || 'Pharmacist');
+  const existingProfile = await fetchUserProfile(user.uid);
+  if (existingProfile && existingProfile.status === 'disabled') {
+    await signOut(auth);
+    throw new Error(
+      'This account is currently disabled. Contact your Admin to re-enable access.'
+    );
   }
-  await ensureUserProfile(user);
+  if (user.email) {
+    saveRememberedAccountHint(user.email, user.displayName || 'Admin');
+  }
+  if (!existingProfile) {
+    await ensureUserProfile(user);
+  }
   return user;
 }
 
@@ -197,10 +375,10 @@ export function mapAuthErrorMessage(error: unknown): {
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
       return {
-        message: 'Incorrect email or password. Use "Forgot Password" below if you need to recover access.',
+        message: 'Incorrect email or password. Use "Forgot password?" below if you need to recover access.',
       };
     case 'auth/user-not-found':
-      return { message: 'No account found with that email address. Check spelling or create a new account.' };
+      return { message: 'No account found with that email address.' };
     case 'auth/too-many-requests':
       return { message: 'Too many attempts. Please wait a minute before trying again.' };
     case 'auth/popup-closed-by-user':
@@ -208,7 +386,7 @@ export function mapAuthErrorMessage(error: unknown): {
     case 'auth/operation-not-allowed':
       return {
         message:
-          'Email/Password sign-in is not enabled yet in your Firebase project settings. Enable Email/Password in Firebase Console or sign in immediately with Google below.',
+          'Email/Password sign-in is not enabled yet in Firebase Authentication. Enable Email/Password in Firebase Console to use email & password registration and login.',
         isProviderDisabled: true,
       };
     default:

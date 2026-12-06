@@ -7,11 +7,15 @@ export type InventoryStage =
 
 export type MovementAction = 'import' | 'shelve' | 'sell' | 'adjust';
 
+export type UserRole = 'admin' | 'pharmacist' | 'seller';
+
 export interface UserProfile {
   uid: string;
   email: string;
   displayName: string;
-  role: 'admin' | 'pharmacist';
+  role: UserRole;
+  status?: 'active' | 'disabled';
+  registeredByUid?: string;
   licenseNumber?: string;
   workspaceId: string;
   createdAt?: unknown;

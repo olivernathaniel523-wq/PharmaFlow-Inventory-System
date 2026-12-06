@@ -19,6 +19,7 @@ import {
   ScanBarcode,
   Search,
   ShoppingBag,
+  Users,
   Warehouse,
   X,
 } from 'lucide-react';
@@ -28,9 +29,15 @@ import { BarcodeGraphic } from './components/BarcodeGraphic';
 import { BarcodeScannerModal } from './components/BarcodeScannerModal';
 import { ItemActionModal, ItemActionTab } from './components/ItemActionModal';
 import { ItemThumbnail } from './components/ItemThumbnail';
+import { SellerManagementPanel } from './components/SellerManagementPanel';
+import { SellerPanel } from './components/SellerPanel';
 import { CATALOG_CATEGORIES, PRE_REGISTERED_800_CATALOG } from './data/pharmacyCatalog800';
 import { auth } from './lib/firebase';
-import { ensureUserProfile, logoutAccount } from './services/authService';
+import {
+  ensureUserProfile,
+  fetchUserProfile,
+  logoutAccount,
+} from './services/authService';
 import {
   sellItem,
   subscribeToLiveInventory,
@@ -46,7 +53,7 @@ import {
   UserProfile,
 } from './types/pharmacy';
 
-type NavTab = 'overview' | 'catalog' | 'alerts' | 'pos' | 'movements';
+type NavTab = 'overview' | 'catalog' | 'alerts' | 'pos' | 'movements' | 'sellers';
 type StageFilter = 'all' | InventoryStage;
 
 const PAGE_SIZE = 25;
@@ -70,6 +77,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [authPortalError, setAuthPortalError] = useState<string | null>(null);
 
   const [liveItemsMap, setLiveItemsMap] = useState<Record<string, InventoryItem>>({});
   const [movements, setMovements] = useState<StockMovement[]>([]);
@@ -108,7 +116,33 @@ export default function App() {
   };
 
   const syncVerifiedUserProfile = async (user: User) => {
+    const existing = await fetchUserProfile(user.uid);
+    if (existing) {
+      if (existing.status === 'disabled') {
+        await logoutAccount();
+        setUserProfile(null);
+        setAuthPortalError(
+          'This account is currently disabled. Contact your Admin to restore access.'
+        );
+        return;
+      }
+      setAuthPortalError(null);
+      setUserProfile(existing);
+      return;
+    }
+
+    const isGoogleAccount = user.providerData.some((p) => p.providerId === 'google.com');
+    if (!isGoogleAccount) {
+      await logoutAccount();
+      setUserProfile(null);
+      setAuthPortalError(
+        'No active staff profile found for this email. Ask an Admin to register or restore your account.'
+      );
+      return;
+    }
+
     const profile = await ensureUserProfile(user);
+    setAuthPortalError(null);
     setUserProfile(profile);
   };
 
@@ -142,12 +176,15 @@ export default function App() {
       setLiveItemsMap(map);
       setDataLoading(false);
     });
-    const unsubMovements = subscribeToStockMovements((list) => {
-      setMovements(list);
-    });
     const unsubSales = subscribeToSales((list) => {
       setSales(list);
     });
+    const unsubMovements =
+      userProfile.role === 'seller'
+        ? () => {}
+        : subscribeToStockMovements((list) => {
+            setMovements(list);
+          });
 
     return () => {
       unsubItems();
@@ -330,6 +367,7 @@ export default function App() {
     return (
       <AuthScreen
         pendingVerificationUser={null}
+        externalError={authPortalError}
         onVerificationConfirmed={async () => {}}
       />
     );
@@ -339,6 +377,7 @@ export default function App() {
     return (
       <AuthScreen
         pendingVerificationUser={firebaseUser}
+        externalError={authPortalError}
         onVerificationConfirmed={async () => {
           const current = auth.currentUser;
           if (current && current.emailVerified) {
@@ -353,8 +392,19 @@ export default function App() {
   if (!userProfile) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="text-sm text-slate-600">Preparing pharmacist session...</div>
+        <div className="text-sm text-slate-600">Preparing portal session...</div>
       </div>
+    );
+  }
+
+  if (userProfile.role === 'seller') {
+    return (
+      <SellerPanel
+        seller={userProfile}
+        allItems={allItems}
+        sales={sales}
+        onSignOut={logoutAccount}
+      />
     );
   }
 
@@ -369,6 +419,7 @@ export default function App() {
     },
     { id: 'pos', label: 'POS & Dispensing', icon: <ShoppingBag className="w-4 h-4" /> },
     { id: 'movements', label: 'Movement Log', icon: <History className="w-4 h-4" /> },
+    { id: 'sellers', label: 'Sellers', icon: <Users className="w-4 h-4" /> },
   ];
 
   const pageTitleMap: Record<NavTab, string> = {
@@ -377,6 +428,7 @@ export default function App() {
     alerts: 'Low-Stock & Reorder Alerts',
     pos: 'Point-of-Sale Barcode Dispensing',
     movements: 'Real-Time Stock Movement Log',
+    sellers: 'Seller Account Registration & Management',
   };
 
   return (
@@ -504,7 +556,7 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm text-slate-500 min-w-0">
-              <span className="hidden sm:inline whitespace-nowrap">Main Dispensary</span>
+              <span className="hidden sm:inline whitespace-nowrap">Admin Panel</span>
               <span className="hidden sm:inline" aria-hidden="true">/</span>
               <h1 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
                 {pageTitleMap[activeTab]}
@@ -1390,6 +1442,14 @@ export default function App() {
                 </div>
               )}
             </div>
+          )}
+
+          {/* SELLER ACCOUNTS REGISTRATION TAB */}
+          {activeTab === 'sellers' && (
+            <SellerManagementPanel
+              adminProfile={userProfile}
+              onNotify={(msg) => showToast(msg)}
+            />
           )}
         </main>
       </div>

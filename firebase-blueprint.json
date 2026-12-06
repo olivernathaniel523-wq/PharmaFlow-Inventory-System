@@ -26,8 +26,18 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "pharmacist"],
+          "enum": ["admin", "pharmacist", "seller"],
           "description": "Workspace access role"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "disabled"],
+          "description": "Account status"
+        },
+        "registeredByUid": {
+          "type": "string",
+          "description": "UID of admin who registered this seller account",
+          "maxLength": 128
         },
         "licenseNumber": {
           "type": "string",
