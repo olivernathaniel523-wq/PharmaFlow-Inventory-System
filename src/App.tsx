@@ -184,7 +184,9 @@ export default function App() {
       }
     });
 
-    return merged;
+    return merged.filter(
+      (item) => item.shelfQty > 0 || item.warehouseQty > 0 || item.isSyncedToCloud
+    );
   }, [liveItemsMap]);
 
   const lowStockAlerts = useMemo(
