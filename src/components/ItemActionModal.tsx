@@ -178,7 +178,7 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
         ? ` Alert: shelf stock is now ${res.newShelfQty} (below threshold ${item.minThreshold}).`
         : '';
       onCompleted(
-        `Sold ${Math.round(qty)} × ${item.name} ($${(item.unitPrice * Math.round(qty)).toFixed(2)}).${alertSuffix}`
+        `Sold ${Math.round(qty)} × ${item.name} (₱${(item.unitPrice * Math.round(qty)).toFixed(2)}).${alertSuffix}`
       );
       onClose();
     } catch (err) {
@@ -236,7 +236,7 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
               </div>
               <h2 className="text-lg font-bold text-slate-900 truncate">{item.name}</h2>
               <p className="text-xs text-slate-600">
-                Generic: {item.genericName} · Retail ${item.unitPrice.toFixed(2)} · Cost ${item.unitCost.toFixed(2)}
+                Generic: {item.genericName} · Retail ₱{item.unitPrice.toFixed(2)} · Cost ₱{item.unitCost.toFixed(2)}
               </p>
             </div>
           </div>
@@ -590,9 +590,9 @@ export const ItemActionModal: React.FC<ItemActionModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg text-sm">
-                    <span className="text-slate-600">Sale Total ({parsedSellQty} × ${item.unitPrice.toFixed(2)})</span>
+                    <span className="text-slate-600">Sale Total ({parsedSellQty} × ₱{item.unitPrice.toFixed(2)})</span>
                     <span className="text-lg font-bold text-slate-900 tabular-nums">
-                      ${(parsedSellQty * item.unitPrice).toFixed(2)}
+                      ₱{(parsedSellQty * item.unitPrice).toFixed(2)}
                     </span>
                   </div>
 

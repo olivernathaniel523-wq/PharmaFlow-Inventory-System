@@ -653,7 +653,7 @@ export default function App() {
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs text-slate-500">Recorded POS Revenue</div>
                   <div className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
-                    ${metrics.totalRevenue.toFixed(2)}
+                    ₱{metrics.totalRevenue.toFixed(2)}
                   </div>
                   <div className="text-xs text-slate-500 mt-1 tabular-nums">
                     {sales.length} live receipts · {metrics.totalSoldUnits.toLocaleString()} sold
@@ -1031,7 +1031,7 @@ export default function App() {
                                 {item.soldQty}
                               </td>
                               <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums text-slate-900">
-                                ${item.unitPrice.toFixed(2)}
+                                ₱{item.unitPrice.toFixed(2)}
                               </td>
                               <td className="py-2.5 px-4 whitespace-nowrap">
                                 <span className={`text-xs ${st.className}`}>{st.text}</span>
@@ -1256,7 +1256,7 @@ export default function App() {
                           </div>
                         </div>
                         <span className="text-sm font-bold text-slate-900 tabular-nums">
-                          ${posMatchedItem.unitPrice.toFixed(2)}
+                          ₱{posMatchedItem.unitPrice.toFixed(2)}
                         </span>
                       </div>
 
@@ -1325,7 +1325,7 @@ export default function App() {
                     {posSubmitting
                       ? 'Recording Sale...'
                       : posMatchedItem
-                      ? `Dispense & Charge $${(
+                      ? `Dispense & Charge ₱${(
                           posMatchedItem.unitPrice * Math.max(1, Number(posQty) || 1)
                         ).toFixed(2)}`
                       : 'Select Item to Dispense'}
@@ -1372,7 +1372,7 @@ export default function App() {
                               {sale.quantity}
                             </td>
                             <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums text-slate-900">
-                              ${sale.totalAmount.toFixed(2)}
+                              ₱{sale.totalAmount.toFixed(2)}
                             </td>
                           </tr>
                         ))}

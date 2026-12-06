@@ -204,7 +204,7 @@ export const AddCustomItemModal: React.FC<AddCustomItemModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Unit Cost ($)
+                Unit Cost (₱)
               </label>
               <input
                 type="number"
@@ -217,7 +217,7 @@ export const AddCustomItemModal: React.FC<AddCustomItemModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Retail Price ($)
+                Retail Price (₱)
               </label>
               <input
                 type="number"

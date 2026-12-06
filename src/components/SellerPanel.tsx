@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   CheckCircle2,
   CreditCard,
   KeyRound,
@@ -8,7 +9,6 @@ import {
   List,
   LogOut,
   Maximize2,
-  Menu,
   Minimize2,
   Minus,
   Plus,
@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   ShoppingBasket,
   Trash2,
+  User as UserIcon,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -72,7 +73,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All Categories');
   const [stockFilter, setStockFilter] = useState<StockFilter>('in_stock');
-  const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('boxes');
   const [barcodePreviewId, setBarcodePreviewId] = useState<string | null>(null);
 
   // Counter Basket state
@@ -258,7 +259,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
 
     if (paymentMethod === 'Cash' && hasEnteredCash && parsedReceived < basketTotal) {
       setErrorMsg(
-        `Amount received ($${parsedReceived.toFixed(2)}) is less than total due ($${basketTotal.toFixed(2)}).`
+        `Amount received (₱${parsedReceived.toFixed(2)}) is less than total due (₱${basketTotal.toFixed(2)}).`
       );
       return;
     }
@@ -286,7 +287,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
       clearBasket();
       setCustomerRef('');
       showToast(
-        `Dispensed ${totalUnitsDispensed} unit(s) across ${completedCount} item(s) · Total $${totalCharged.toFixed(2)} (${paymentMethod}).`
+        `Dispensed ${totalUnitsDispensed} unit(s) across ${completedCount} item(s) · Total ₱${totalCharged.toFixed(2)} (${paymentMethod}).`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to complete checkout.';
@@ -339,20 +340,20 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
-      {/* Mobile Sidebar Backdrop */}
+      {/* Tablet & Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-950/50 lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/50 xl:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Left Dark Navy Seller Sidebar */}
-      {!maximized && (
+      {/* Left Dark Navy Seller Sidebar (slide-over drawer on iPad Air 2 / <1280px, dockable on desktop) */}
+      {(!maximized || sidebarOpen) && (
         <aside
-          className={`fixed inset-y-0 left-0 z-40 w-[236px] bg-[#0b1629] text-slate-100 flex flex-col justify-between border-r border-slate-800/80 transition-transform duration-200 lg:static lg:translate-x-0 shrink-0 ${
-            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-          }`}
+          className={`fixed inset-y-0 left-0 z-40 w-[236px] bg-[#0b1629] text-slate-100 flex flex-col justify-between border-r border-slate-800/80 transition-transform duration-200 shrink-0 ${
+            !maximized ? 'xl:static xl:translate-x-0' : ''
+          } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
         >
           <div className="p-4 space-y-6">
             {/* Brand Header */}
@@ -368,7 +369,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
-                className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-md"
+                className="xl:hidden p-1.5 text-slate-400 hover:text-white rounded-md"
                 aria-label="Close menu"
               >
                 <X className="w-4 h-4" />
@@ -439,22 +440,30 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-5 lg:px-6 h-14 flex items-center justify-between gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
-            {!maximized && (
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Open navigation"
-                className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900 rounded-md hover:bg-slate-100"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((prev) => !prev)}
+              className="xl:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              {sidebarOpen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Hide Sidebar</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Show Sidebar</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setMaximized((prev) => !prev)}
-              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               {maximized ? (
                 <>
@@ -522,7 +531,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
         )}
 
         {/* Viewport Body */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-5">
+        <main className="flex-1 p-4 sm:p-5 lg:p-6 max-w-[1440px] w-full mx-auto space-y-4 lg:space-y-5">
           {/* POS CHECKOUT VIEW */}
           {activeTab === 'pos' && (
             <>
@@ -562,7 +571,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                   </p>
                 </div>
 
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg self-start sm:self-auto">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg self-start sm:self-auto shrink-0">
                   <button
                     type="button"
                     onClick={() => setActiveTab('pos')}
@@ -580,18 +589,18 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                 </div>
               </div>
 
-              {/* Main 2-Column POS Split */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Main 2-Column POS Split (Side-by-side starting at md: 768px for iPad Air 2 portrait & landscape) */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-5 items-start">
                 {/* Left: Searchable Medication Catalog */}
                 <div
                   className={`${
-                    widenCatalog ? 'lg:col-span-8' : 'lg:col-span-7'
-                  } bg-white border border-slate-200 rounded-2xl overflow-hidden`}
+                    widenCatalog ? 'md:col-span-8' : 'md:col-span-7'
+                  } bg-white border border-slate-200 rounded-2xl overflow-hidden min-w-0`}
                 >
                   {/* Search & Filter Toolbar */}
-                  <div className="p-4 border-b border-slate-200 space-y-3">
-                    <div className="flex flex-col sm:flex-row gap-2.5">
-                      <div className="relative flex-1">
+                  <div className="p-3.5 lg:p-4 border-b border-slate-200 space-y-2.5 lg:space-y-3">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1 min-w-0">
                         <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
@@ -604,7 +613,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => setScannerOpen(true)}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 lg:px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                       >
                         <ScanBarcode className="w-4 h-4" />
                         Scan Medicine Barcode
@@ -671,7 +680,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => setWidenCatalog((prev) => !prev)}
-                          className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap"
+                          className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap"
                         >
                           {widenCatalog ? (
                             <>
@@ -698,7 +707,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                       </p>
                     </div>
                   ) : displayMode === 'list' ? (
-                    <div className="divide-y divide-slate-200 max-h-[600px] overflow-y-auto">
+                    <div className="divide-y divide-slate-200 max-h-[calc(100vh-295px)] min-h-[380px] lg:max-h-[600px] overflow-y-auto">
                       {filteredCatalog.map((item) => {
                         const isLow = item.shelfQty > 0 && item.shelfQty <= item.minThreshold;
                         const isOut = item.shelfQty === 0;
@@ -712,7 +721,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                             key={item.itemId}
                             className="px-4 py-3 hover:bg-slate-50/80 transition-colors space-y-2"
                           >
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3">
                               {/* Item Identity */}
                               <div className="flex items-start gap-3 min-w-0 flex-1">
                                 <ItemThumbnail src={item.imageUrl} alt={item.name} size="sm" />
@@ -743,10 +752,10 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                               </div>
 
                               {/* Price, Stock & Quick-Add Buttons */}
-                              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                              <div className="flex items-center justify-between lg:justify-end gap-2.5 lg:gap-3 shrink-0">
                                 <div className="text-right">
                                   <div className="text-xs font-bold text-slate-900 tabular-nums">
-                                    ${item.unitPrice.toFixed(2)}
+                                    ₱{item.unitPrice.toFixed(2)}
                                     <span className="font-normal text-slate-500">/unit</span>
                                   </div>
                                   <div
@@ -824,7 +833,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                     </div>
                   ) : (
                     /* Boxes Grid View */
-                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[600px] overflow-y-auto">
+                    <div className="p-3 lg:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 lg:gap-3 max-h-[calc(100vh-295px)] min-h-[380px] lg:max-h-[600px] overflow-y-auto">
                       {filteredCatalog.map((item) => {
                         const isLow = item.shelfQty > 0 && item.shelfQty <= item.minThreshold;
                         const isOut = item.shelfQty === 0;
@@ -835,27 +844,27 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                         return (
                           <div
                             key={item.itemId}
-                            className="border border-slate-200 rounded-xl p-3.5 flex flex-col justify-between gap-3 hover:border-slate-300 transition-colors"
+                            className="border border-slate-200 rounded-xl p-3 lg:p-3.5 flex flex-col justify-between gap-2.5 lg:gap-3 hover:border-slate-300 transition-colors min-w-0"
                           >
-                            <div className="flex items-start gap-3">
-                              <ItemThumbnail src={item.imageUrl} alt={item.name} size="md" />
+                            <div className="flex items-start gap-2.5 lg:gap-3 min-w-0">
+                              <ItemThumbnail src={item.imageUrl} alt={item.name} size="sm" className="lg:w-12 lg:h-12" />
                               <div className="min-w-0 flex-1">
-                                <div className="text-[11px] font-mono text-slate-500">
+                                <div className="text-[11px] font-mono text-slate-500 truncate">
                                   {item.itemId} · Bin {item.shelfLocation}
                                 </div>
-                                <div className="text-sm font-semibold text-slate-900 truncate">
+                                <div className="text-xs lg:text-sm font-semibold text-slate-900 truncate">
                                   {item.name}
                                 </div>
-                                <div className="text-xs text-slate-500 truncate">
+                                <div className="text-[11px] lg:text-xs text-slate-500 truncate">
                                   {item.genericName}
                                 </div>
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                              <div>
-                                <div className="text-sm font-bold text-slate-900 tabular-nums">
-                                  ${item.unitPrice.toFixed(2)}
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                              <div className="min-w-0">
+                                <div className="text-xs lg:text-sm font-bold text-slate-900 tabular-nums">
+                                  ₱{item.unitPrice.toFixed(2)}
                                 </div>
                                 <div
                                   className={`text-[11px] tabular-nums ${
@@ -869,12 +878,12 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                                   {item.shelfQty} left
                                 </div>
                               </div>
-                              <div className="flex items-center gap-1">
+                              <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
                                   disabled={remainingCanAdd < 1}
                                   onClick={() => addToBasket(item, 1)}
-                                  className="px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-40 rounded-lg"
+                                  className="px-2 lg:px-2.5 py-1 lg:py-1.5 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-40 rounded-lg"
                                 >
                                   +1
                                 </button>
@@ -882,7 +891,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                                   type="button"
                                   disabled={remainingCanAdd < 1}
                                   onClick={() => addToBasket(item, 5)}
-                                  className="px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-40 rounded-lg"
+                                  className="px-2 lg:px-2.5 py-1 lg:py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-40 rounded-lg"
                                 >
                                   +5
                                 </button>
@@ -895,48 +904,77 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                   )}
                 </div>
 
-                {/* Right: Counter Basket & Checkout Card */}
+                {/* Right: Redesigned Counter Basket & Peso Checkout Card */}
                 <div
                   className={`${
-                    widenCatalog ? 'lg:col-span-4' : 'lg:col-span-5'
-                  } bg-white border border-slate-200 rounded-2xl p-5 space-y-4 lg:sticky lg:top-20`}
+                    widenCatalog ? 'md:col-span-4' : 'md:col-span-5'
+                  } bg-white border border-slate-200 rounded-2xl overflow-hidden md:sticky md:top-[72px] min-w-0`}
                 >
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                    <div className="flex items-center gap-2">
-                      <ShoppingBasket className="w-4 h-4 text-slate-700" />
-                      <h2 className="text-sm font-semibold text-slate-900">Counter Basket</h2>
+                  {/* Basket Header */}
+                  <div className="px-4 lg:px-5 py-3.5 lg:py-4 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <ShoppingBasket className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="text-sm font-bold text-slate-900">Counter Basket</h2>
+                        <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                          {resolvedBasket.length} item(s) · {totalBasketUnits} unit(s)
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <span className="font-mono tabular-nums">{totalBasketUnits} unit(s)</span>
-                      {resolvedBasket.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={clearBasket}
-                          title="Clear basket"
-                          aria-label="Clear basket"
-                          className="p-1 text-slate-400 hover:text-red-700 rounded"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+
+                    {resolvedBasket.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearBasket}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Clear
+                      </button>
+                    )}
                   </div>
 
-                  {/* Basket Items */}
+                  {/* Basket Items or Empty State */}
                   {resolvedBasket.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-slate-500">
-                      Select medications from the catalog or scan a barcode to build a dispensing receipt.
+                    <div className="mx-4 lg:mx-5 mt-4 p-4 lg:p-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 text-center space-y-2.5">
+                      <div className="w-10 h-10 rounded-full bg-white border border-slate-200 flex items-center justify-center mx-auto text-slate-400">
+                        <ShoppingBasket className="w-5 h-5" />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs font-semibold text-slate-800">
+                          Basket is ready for dispensing
+                        </div>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Tap <span className="font-semibold text-slate-700">+1 Unit</span> on any medication or scan a barcode to build a receipt.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setScannerOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors"
+                      >
+                        <ScanBarcode className="w-3.5 h-3.5" />
+                        Scan Item Barcode
+                      </button>
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-200 max-h-[240px] overflow-y-auto pr-1">
+                    <div className="px-5 pt-3 divide-y divide-slate-200 max-h-[250px] overflow-y-auto">
                       {resolvedBasket.map(({ item, quantity, lineTotal }) => (
-                        <div key={item.itemId} className="py-2.5 flex items-center justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-slate-900 truncate">
-                              {item.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                              ${item.unitPrice.toFixed(2)} × {quantity} · Bin {item.shelfLocation}
+                        <div
+                          key={item.itemId}
+                          className="py-2.5 flex items-center justify-between gap-2.5"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <ItemThumbnail src={item.imageUrl} alt={item.name} size="sm" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-900 truncate">
+                                {item.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
+                                ₱{item.unitPrice.toFixed(2)} · Bin {item.shelfLocation}
+                              </div>
                             </div>
                           </div>
 
@@ -945,11 +983,11 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                               type="button"
                               onClick={() => updateBasketQty(item.itemId, quantity - 1)}
                               aria-label="Decrease quantity"
-                              className="w-6 h-6 inline-flex items-center justify-center border border-slate-300 rounded text-slate-700 hover:bg-slate-100"
+                              className="w-6 h-6 inline-flex items-center justify-center border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100"
                             >
                               <Minus className="w-3 h-3" />
                             </button>
-                            <span className="w-7 text-center text-xs font-mono font-semibold tabular-nums">
+                            <span className="w-6 text-center text-xs font-mono font-semibold tabular-nums">
                               {quantity}
                             </span>
                             <button
@@ -957,18 +995,18 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                               disabled={quantity >= item.shelfQty}
                               onClick={() => updateBasketQty(item.itemId, quantity + 1)}
                               aria-label="Increase quantity"
-                              className="w-6 h-6 inline-flex items-center justify-center border border-slate-300 rounded text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                              className="w-6 h-6 inline-flex items-center justify-center border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                             >
                               <Plus className="w-3 h-3" />
                             </button>
-                            <span className="w-16 text-right text-xs font-mono font-semibold text-slate-900 tabular-nums">
-                              ${lineTotal.toFixed(2)}
+                            <span className="w-20 text-right text-xs font-mono font-semibold text-slate-900 tabular-nums">
+                              ₱{lineTotal.toFixed(2)}
                             </span>
                             <button
                               type="button"
                               onClick={() => removeFromBasket(item.itemId)}
                               aria-label={`Remove ${item.name}`}
-                              className="p-1 text-slate-400 hover:text-red-700"
+                              className="p-1 text-slate-400 hover:text-red-700 rounded"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -979,84 +1017,134 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                   )}
 
                   {/* Checkout Form */}
-                  <form onSubmit={handleCheckout} className="space-y-3.5 pt-2 border-t border-slate-200">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Customer / Rx Reference
-                      </label>
-                      <input
-                        type="text"
-                        value={customerRef}
-                        onChange={(e) => setCustomerRef(e.target.value)}
-                        placeholder="Walk-in Customer or RX-2026-102"
-                        className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      />
+                  <form onSubmit={handleCheckout} className="p-4 lg:p-5 space-y-3.5 lg:space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <label className="block text-xs font-semibold text-slate-800">
+                          Customer / Rx Reference
+                        </label>
+                        <div className="flex items-center gap-2 text-[11px]">
+                          {['Walk-in', 'Senior / PWD', 'Rx Patient'].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setCustomerRef(preset)}
+                              className="text-emerald-700 hover:text-emerald-900 hover:underline whitespace-nowrap"
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="relative">
+                        <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={customerRef}
+                          onChange={(e) => setCustomerRef(e.target.value)}
+                          placeholder="Walk-in Customer or RX-2026-102"
+                          className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      </div>
                     </div>
 
-                    <div>
-                      <div className="text-xs font-medium text-slate-700 mb-1.5">
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-800">
                         Payment Method
                       </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(['Cash', 'Card', 'Insurance'] as PaymentMethod[]).map((method) => {
-                          const isSelected = paymentMethod === method;
+                      <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
+                        {(
+                          [
+                            { id: 'Cash', icon: <Banknote className="w-3.5 h-3.5 shrink-0" /> },
+                            { id: 'Card', icon: <CreditCard className="w-3.5 h-3.5 shrink-0" /> },
+                            { id: 'Insurance', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" /> },
+                          ] as { id: PaymentMethod; icon: React.ReactNode }[]
+                        ).map((method) => {
+                          const isSelected = paymentMethod === method.id;
                           return (
                             <button
-                              key={method}
+                              key={method.id}
                               type="button"
-                              onClick={() => setPaymentMethod(method)}
-                              className={`py-2 px-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                              onClick={() => setPaymentMethod(method.id)}
+                              className={`inline-flex items-center justify-center gap-1 lg:gap-1.5 py-2 px-1.5 lg:px-2 text-[11px] lg:text-xs font-medium rounded-xl border transition-colors whitespace-nowrap ${
                                 isSelected
                                   ? 'bg-emerald-50 border-emerald-600 text-emerald-800'
                                   : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                               }`}
                             >
-                              {method}
+                              {method.icon}
+                              {method.id}
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {/* Totals & Change */}
-                    <div className="pt-2 border-t border-slate-200 space-y-2.5">
+                    {/* Structured Peso Receipt Summary */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 lg:p-4 space-y-2.5 lg:space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-slate-600">Total Amount Due</span>
-                        <span className="text-lg font-bold text-slate-900 font-mono tabular-nums">
-                          ${basketTotal.toFixed(2)}
+                        <span className="text-xs font-medium text-slate-600">
+                          Total Amount Due
+                        </span>
+                        <span className="text-lg lg:text-xl font-bold text-slate-900 font-mono tabular-nums">
+                          ₱{basketTotal.toFixed(2)}
                         </span>
                       </div>
 
                       {paymentMethod === 'Cash' && (
                         <>
-                          <div className="flex items-center justify-between gap-3">
-                            <label
-                              htmlFor="cash-received"
-                              className="text-xs text-slate-600 whitespace-nowrap"
-                            >
-                              Amount Received
-                            </label>
-                            <div className="relative w-32">
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400">
-                                $
-                              </span>
-                              <input
-                                id="cash-received"
-                                type="number"
-                                min={0}
-                                step="0.01"
-                                value={amountReceived}
-                                onChange={(e) => setAmountReceived(e.target.value)}
-                                placeholder={basketTotal.toFixed(2)}
-                                className="w-full pl-6 pr-2.5 py-1.5 text-right text-xs font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              />
+                          <div className="pt-2.5 border-t border-slate-200 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <label
+                                htmlFor="cash-received"
+                                className="text-xs font-medium text-slate-600 whitespace-nowrap"
+                              >
+                                Amount Received
+                              </label>
+                              <div className="relative w-28 lg:w-36">
+                                <span className="absolute left-2.5 lg:left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">
+                                  ₱
+                                </span>
+                                <input
+                                  id="cash-received"
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={amountReceived}
+                                  onChange={(e) => setAmountReceived(e.target.value)}
+                                  placeholder="0.00"
+                                  className="w-full pl-6 lg:pl-7 pr-2.5 lg:pr-3 py-1.5 text-right text-xs font-mono font-semibold tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                />
+                              </div>
                             </div>
+
+                            {basketTotal > 0 && (
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setAmountReceived(basketTotal.toFixed(2))}
+                                  className="px-2 py-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md whitespace-nowrap"
+                                >
+                                  Exact
+                                </button>
+                                {[100, 500, 1000].map((bill) => (
+                                  <button
+                                    key={bill}
+                                    type="button"
+                                    onClick={() => setAmountReceived(String(bill))}
+                                    className="px-2 py-1 text-[11px] font-mono font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md whitespace-nowrap"
+                                  >
+                                    ₱{bill.toLocaleString()}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs text-slate-600">Change</span>
-                            <span className="text-sm font-bold text-emerald-700 font-mono tabular-nums">
-                              ${changeAmount.toFixed(2)}
+                          <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                            <span className="text-xs font-medium text-slate-600">Change</span>
+                            <span className="text-base font-bold text-emerald-700 font-mono tabular-nums">
+                              ₱{changeAmount.toFixed(2)}
                             </span>
                           </div>
                         </>
@@ -1064,7 +1152,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                     </div>
 
                     {errorMsg && (
-                      <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
                         {errorMsg}
                       </div>
                     )}
@@ -1072,11 +1160,13 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                     <button
                       type="submit"
                       disabled={submitting || resolvedBasket.length === 0}
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:bg-emerald-600/40 disabled:cursor-not-allowed rounded-xl transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 lg:py-3 px-4 text-xs lg:text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed rounded-xl transition-colors"
                     >
-                      <CreditCard className="w-4 h-4" />
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
                       {submitting
                         ? 'Completing Checkout...'
+                        : resolvedBasket.length > 0
+                        ? `Complete Checkout · ₱${basketTotal.toFixed(2)}`
                         : 'Complete Checkout & Dispense'}
                     </button>
                   </form>
@@ -1179,7 +1269,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 lg:gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-xs text-slate-500">Shift Receipts</div>
                   <div className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
@@ -1195,13 +1285,13 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-xs text-slate-500">Shift Sales Total</div>
                   <div className="text-2xl font-bold text-emerald-700 tabular-nums mt-1">
-                    ${shiftStats.revenue.toFixed(2)}
+                    ₱{shiftStats.revenue.toFixed(2)}
                   </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-xs text-slate-500">Average Line Total</div>
                   <div className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
-                    ${shiftStats.avgTicket.toFixed(2)}
+                    ₱{shiftStats.avgTicket.toFixed(2)}
                   </div>
                 </div>
               </div>
@@ -1249,7 +1339,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                               {sale.quantity}
                             </td>
                             <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums text-slate-900">
-                              ${sale.totalAmount.toFixed(2)}
+                              ₱{sale.totalAmount.toFixed(2)}
                             </td>
                           </tr>
                         ))}
