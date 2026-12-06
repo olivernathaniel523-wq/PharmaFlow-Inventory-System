@@ -349,7 +349,6 @@ export default function App() {
       id: 'alerts',
       label: 'Expiry & Stock Alerts',
       icon: <Bell className="w-4 h-4" />,
-      count: metrics.alertCount,
     },
     { id: 'pos', label: 'POS Stock', icon: <ShoppingBag className="w-4 h-4" /> },
     { id: 'movements', label: 'Movement Log', icon: <History className="w-4 h-4" /> },
