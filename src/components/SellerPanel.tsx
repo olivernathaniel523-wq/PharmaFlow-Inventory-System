@@ -397,7 +397,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="h-dvh overflow-hidden bg-slate-50 text-slate-900 flex">
       {/* Tablet & Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
@@ -496,9 +496,9 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar */}
-        <header className="bg-white border-b border-slate-200 px-3.5 sm:px-5 lg:px-6 h-12 flex items-center justify-between gap-2.5 sticky top-0 z-20">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* Top Bar (permanently pinned flex child so scrolled content never clips underneath) */}
+        <header className="bg-white border-b border-slate-200 px-3.5 sm:px-5 lg:px-6 h-12 flex items-center justify-between gap-2.5 shrink-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -583,26 +583,28 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
           </div>
         </header>
 
-        {/* Live Toast Banner */}
-        {toastMsg && (
-          <div className="mx-4 sm:mx-6 mt-4 flex items-center justify-between gap-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>{toastMsg}</span>
+        {/* Scrollable Workspace Content */}
+        <div className="flex-1 overflow-y-auto">
+          {/* Live Toast Banner */}
+          {toastMsg && (
+            <div className="mx-3 sm:mx-4 lg:mx-5 mt-3 flex items-center justify-between gap-3 px-4 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>{toastMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToastMsg(null)}
+                aria-label="Dismiss message"
+                className="text-emerald-700 hover:text-emerald-900"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setToastMsg(null)}
-              aria-label="Dismiss message"
-              className="text-emerald-700 hover:text-emerald-900"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+          )}
 
-        {/* Viewport Body */}
-        <main className="flex-1 p-3 sm:p-4 lg:px-5 lg:py-3.5 max-w-[1440px] w-full mx-auto space-y-2.5 lg:space-y-3">
+          {/* Viewport Body */}
+          <main className="p-3 sm:p-4 lg:px-5 lg:py-3 max-w-[1440px] w-full mx-auto space-y-2.5">
           {/* POS CHECKOUT VIEW */}
           {activeTab === 'pos' && (
             <>
@@ -778,7 +780,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                       </p>
                     </div>
                   ) : displayMode === 'list' ? (
-                    <div className="divide-y divide-slate-200 h-[calc(100vh-280px)] min-h-[340px] max-h-[580px] overflow-y-auto">
+                    <div className="divide-y divide-slate-200 h-[calc(100dvh-290px)] min-h-[280px] max-h-[600px] overflow-y-auto">
                       {filteredCatalog.map((item) => {
                         const isLow = item.shelfQty > 0 && item.shelfQty <= item.minThreshold;
                         const isOut = item.shelfQty === 0;
@@ -904,7 +906,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                     </div>
                   ) : (
                     /* Boxes Grid View */
-                    <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 h-[calc(100vh-280px)] min-h-[340px] max-h-[580px] overflow-y-auto">
+                    <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 h-[calc(100dvh-290px)] min-h-[280px] max-h-[600px] overflow-y-auto">
                       {filteredCatalog.map((item) => {
                         const isLow = item.shelfQty > 0 && item.shelfQty <= item.minThreshold;
                         const isOut = item.shelfQty === 0;
@@ -979,7 +981,7 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
                 <div
                   className={`${
                     widenCatalog ? 'md:col-span-4' : 'md:col-span-5'
-                  } bg-white border border-slate-200 rounded-2xl overflow-hidden md:sticky md:top-[60px] min-w-0`}
+                  } bg-white border border-slate-200 rounded-2xl overflow-hidden md:sticky md:top-3 min-w-0`}
                 >
                   {/* Basket Header */}
                   <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -1444,7 +1446,8 @@ export const SellerPanel: React.FC<SellerPanelProps> = ({
               onToast={showToast}
             />
           )}
-        </main>
+          </main>
+        </div>
       </div>
 
       <BarcodeScannerModal
