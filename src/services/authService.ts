@@ -15,6 +15,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -35,6 +36,11 @@ import { UserProfile } from '../types/pharmacy';
 
 const REMEMBERED_ACCOUNTS_KEY = 'medshelf_remembered_accounts_v1';
 const SECONDARY_APP_NAME = 'seller-provisioning';
+export const DESIGNATED_SELLER_EMAIL = 'oliveriinathanieltolentino@gmail.com';
+
+export function isDesignatedSellerEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === DESIGNATED_SELLER_EMAIL;
+}
 
 export interface RememberedAccountHint {
   maskedEmail: string;
@@ -184,15 +190,36 @@ export async function registerSellerByAdmin(params: {
 }): Promise<UserProfile> {
   const email = params.email.trim().toLowerCase();
   const fullName = params.fullName.trim().slice(0, 100);
+  const badge = params.badgeId?.trim().slice(0, 64);
   const secondaryAuth = getSecondaryAuth();
 
   let sellerUid = '';
+  let alreadyExistedInAuth = false;
+
   try {
     const credential = await createUserWithEmailAndPassword(secondaryAuth, email, params.password);
     const sellerUser = credential.user;
     sellerUid = sellerUser.uid;
     await updateProfile(sellerUser, { displayName: fullName });
     await sendEmailVerification(sellerUser);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (code !== 'auth/email-already-in-use') {
+      await signOut(secondaryAuth).catch(() => {});
+      throw err;
+    }
+
+    alreadyExistedInAuth = true;
+    // Try signing into secondaryAuth if password matches to obtain UID
+    try {
+      const existingCred = await signInWithEmailAndPassword(secondaryAuth, email, params.password);
+      sellerUid = existingCred.user.uid;
+    } catch {
+      // Ignore password mismatch; look up existing profile in Firestore below
+    }
   } finally {
     await signOut(secondaryAuth).catch(() => {});
   }
@@ -200,27 +227,58 @@ export async function registerSellerByAdmin(params: {
   // Ensure primary app remains untouched
   void getApp();
 
-  const path = `users/${sellerUid}`;
-  const sellerRef = doc(db, 'users', sellerUid);
-  const badge = params.badgeId?.trim().slice(0, 64);
-
-  const payload: Record<string, unknown> = {
-    uid: sellerUid,
-    email,
-    displayName: fullName,
-    role: 'seller',
-    status: 'active',
-    registeredByUid: params.adminUid,
-    workspaceId: 'main-pharmacy',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-  if (badge) {
-    payload.licenseNumber = badge;
+  if (alreadyExistedInAuth && !sellerUid) {
+    const usersSnap = await getDocs(
+      query(collection(db, 'users'), where('workspaceId', '==', 'main-pharmacy'), limit(150))
+    );
+    usersSnap.forEach((docSnap) => {
+      const data = docSnap.data() as UserProfile;
+      if (data.email?.trim().toLowerCase() === email) {
+        sellerUid = data.uid;
+      }
+    });
   }
 
+  if (!sellerUid) {
+    throw new Error(
+      'This email already exists in Firebase Authentication. Ask the user to sign in once or reset their password so their profile can be linked as a Seller.'
+    );
+  }
+
+  const path = `users/${sellerUid}`;
+  const sellerRef = doc(db, 'users', sellerUid);
+
   try {
-    await setDoc(sellerRef, payload);
+    const existingDoc = await getDoc(sellerRef);
+    if (existingDoc.exists()) {
+      const updatePayload: Record<string, unknown> = {
+        displayName: fullName,
+        role: 'seller',
+        status: 'active',
+        updatedAt: serverTimestamp(),
+      };
+      if (badge) {
+        updatePayload.licenseNumber = badge;
+      }
+      await updateDoc(sellerRef, updatePayload);
+    } else {
+      const createPayload: Record<string, unknown> = {
+        uid: sellerUid,
+        email,
+        displayName: fullName,
+        role: 'seller',
+        status: 'active',
+        registeredByUid: params.adminUid,
+        workspaceId: 'main-pharmacy',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (badge) {
+        createPayload.licenseNumber = badge;
+      }
+      await setDoc(sellerRef, createPayload);
+    }
+
     return {
       uid: sellerUid,
       email,
@@ -232,7 +290,7 @@ export async function registerSellerByAdmin(params: {
       workspaceId: 'main-pharmacy',
     };
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -253,7 +311,7 @@ export function subscribeToRegisteredSellers(
       const sellers: UserProfile[] = [];
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as UserProfile;
-        if (data.role === 'seller') {
+        if (data.role === 'seller' || isDesignatedSellerEmail(data.email)) {
           sellers.push(data);
         }
       });
@@ -298,12 +356,16 @@ export async function loginAccountWithEmail(email: string, password: string): Pr
   const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
   const user = credential.user;
 
-  const profile = await fetchUserProfile(user.uid);
+  let profile = await fetchUserProfile(user.uid);
   if (!profile) {
-    await signOut(auth);
-    throw new Error(
-      'No active staff profile found for this email. Ask an Admin to register your account first.'
-    );
+    if (isDesignatedSellerEmail(cleanEmail)) {
+      profile = await ensureUserProfile(user);
+    } else {
+      await signOut(auth);
+      throw new Error(
+        'No active staff profile found for this email. Ask an Admin to register your account first.'
+      );
+    }
   }
   if (profile.status === 'disabled') {
     await signOut(auth);

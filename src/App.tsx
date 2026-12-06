@@ -36,6 +36,7 @@ import { auth } from './lib/firebase';
 import {
   ensureUserProfile,
   fetchUserProfile,
+  isDesignatedSellerEmail,
   logoutAccount,
 } from './services/authService';
 import {
@@ -132,7 +133,8 @@ export default function App() {
     }
 
     const isGoogleAccount = user.providerData.some((p) => p.providerId === 'google.com');
-    if (!isGoogleAccount) {
+    const isDesignatedSeller = isDesignatedSellerEmail(user.email);
+    if (!isGoogleAccount && !isDesignatedSeller) {
       await logoutAccount();
       setUserProfile(null);
       setAuthPortalError(
@@ -179,12 +181,13 @@ export default function App() {
     const unsubSales = subscribeToSales((list) => {
       setSales(list);
     });
-    const unsubMovements =
-      userProfile.role === 'seller'
-        ? () => {}
-        : subscribeToStockMovements((list) => {
-            setMovements(list);
-          });
+    const isSellerSession =
+      userProfile.role === 'seller' || isDesignatedSellerEmail(userProfile.email);
+    const unsubMovements = isSellerSession
+      ? () => {}
+      : subscribeToStockMovements((list) => {
+          setMovements(list);
+        });
 
     return () => {
       unsubItems();
@@ -397,10 +400,10 @@ export default function App() {
     );
   }
 
-  if (userProfile.role === 'seller') {
+  if (userProfile.role === 'seller' || isDesignatedSellerEmail(userProfile.email)) {
     return (
       <SellerPanel
-        seller={userProfile}
+        seller={{ ...userProfile, role: 'seller' }}
         allItems={allItems}
         sales={sales}
         onSignOut={logoutAccount}
