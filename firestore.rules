@@ -1,0 +1,239 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'olivernathaniel523@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveStaff() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'workspaceId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'licenseNumber', 'workspaceId', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['admin', 'pharmacist']
+        && (!('licenseNumber' in data) || (data.licenseNumber is string && data.licenseNumber.size() <= 64))
+        && data.workspaceId is string && data.workspaceId == 'main-pharmacy'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data, itemId) {
+      return data.keys().hasAll([
+          'itemId', 'barcode', 'name', 'genericName', 'category', 'dosageForm',
+          'strength', 'manufacturer', 'shelfLocation', 'warehouseQty', 'shelfQty',
+          'soldQty', 'minThreshold', 'unitCost', 'unitPrice', 'batchNumber',
+          'expiryDate', 'stage', 'workspaceId', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'itemId', 'barcode', 'name', 'genericName', 'category', 'dosageForm',
+          'strength', 'manufacturer', 'imageUrl', 'shelfLocation', 'warehouseQty', 'shelfQty',
+          'soldQty', 'minThreshold', 'unitCost', 'unitPrice', 'batchNumber',
+          'expiryDate', 'stage', 'workspaceId', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.itemId is string && data.itemId == itemId && data.itemId.size() <= 64 && data.itemId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.barcode is string && data.barcode.size() >= 4 && data.barcode.size() <= 32 && data.barcode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.genericName is string && data.genericName.size() >= 1 && data.genericName.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.dosageForm is string && data.dosageForm.size() >= 1 && data.dosageForm.size() <= 60
+        && data.strength is string && data.strength.size() >= 1 && data.strength.size() <= 60
+        && data.manufacturer is string && data.manufacturer.size() >= 1 && data.manufacturer.size() <= 100
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300))
+        && data.shelfLocation is string && data.shelfLocation.size() >= 1 && data.shelfLocation.size() <= 40
+        && data.warehouseQty is int && data.warehouseQty >= 0 && data.warehouseQty <= 1000000
+        && data.shelfQty is int && data.shelfQty >= 0 && data.shelfQty <= 1000000
+        && data.soldQty is int && data.soldQty >= 0 && data.soldQty <= 10000000
+        && data.minThreshold is int && data.minThreshold >= 0 && data.minThreshold <= 100000
+        && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 100000
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000
+        && data.batchNumber is string && data.batchNumber.size() >= 1 && data.batchNumber.size() <= 40
+        && data.expiryDate is string && data.expiryDate.size() >= 4 && data.expiryDate.size() <= 24
+        && data.stage in ['catalog', 'imported', 'on_shelf', 'low_stock', 'out_of_stock']
+        && data.workspaceId is string && data.workspaceId == 'main-pharmacy'
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid && data.updatedByUid.size() <= 128 && data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data, movementId) {
+      return data.keys().hasAll([
+          'movementId', 'itemId', 'barcode', 'itemName', 'action',
+          'quantity', 'performedByUid', 'performedByName', 'workspaceId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'movementId', 'itemId', 'barcode', 'itemName', 'action',
+          'quantity', 'shelfLocation', 'batchNumber', 'notes',
+          'performedByUid', 'performedByName', 'workspaceId', 'createdAt'
+        ])
+        && data.movementId is string && data.movementId == movementId && data.movementId.size() <= 128 && data.movementId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 64 && data.itemId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.barcode is string && data.barcode.size() >= 4 && data.barcode.size() <= 32
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 140
+        && data.action in ['import', 'shelve', 'sell', 'adjust']
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 100000
+        && (!('shelfLocation' in data) || (data.shelfLocation is string && data.shelfLocation.size() <= 40))
+        && (!('batchNumber' in data) || (data.batchNumber is string && data.batchNumber.size() <= 40))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 240))
+        && data.performedByUid is string && data.performedByUid == request.auth.uid && data.performedByUid.size() <= 128 && data.performedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 100
+        && data.workspaceId is string && data.workspaceId == 'main-pharmacy'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSaleRecord(data, saleId) {
+      return data.keys().hasAll([
+          'saleId', 'itemId', 'barcode', 'itemName', 'quantity',
+          'unitPrice', 'totalAmount', 'cashierUid', 'cashierName', 'workspaceId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'saleId', 'itemId', 'barcode', 'itemName', 'quantity',
+          'unitPrice', 'totalAmount', 'customerRef', 'cashierUid', 'cashierName', 'workspaceId', 'createdAt'
+        ])
+        && data.saleId is string && data.saleId == saleId && data.saleId.size() <= 128 && data.saleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 64 && data.itemId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.barcode is string && data.barcode.size() >= 4 && data.barcode.size() <= 32
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 140
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 100000
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000
+        && (!('customerRef' in data) || (data.customerRef is string && data.customerRef.size() <= 80))
+        && data.cashierUid is string && data.cashierUid == request.auth.uid && data.cashierUid.size() <= 128 && data.cashierUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.cashierName is string && data.cashierName.size() >= 1 && data.cashierName.size() <= 100
+        && data.workspaceId is string && data.workspaceId == 'main-pharmacy'
+        && data.createdAt is timestamp;
+    }
+
+    // Users collection (PII isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.workspaceId == 'main-pharmacy';
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().role == 'pharmacist') ||
+          (incoming().role == 'admin' && isBootstrappedAdmin())
+        );
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'licenseNumber', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'licenseNumber', 'role', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Admins lookup collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.uid is string;
+      allow create, update, delete: if isValidId(userId) && isBootstrappedAdmin();
+    }
+
+    // Live inventory items
+    match /inventory_items/{itemId} {
+      allow get: if isValidId(itemId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.workspaceId == 'main-pharmacy';
+      allow create: if isValidId(itemId)
+        && isActiveStaff()
+        && isValidInventoryItem(incoming(), itemId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId)
+        && isActiveStaff()
+        && isValidInventoryItem(incoming(), itemId)
+        && incoming().itemId == existing().itemId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'warehouseQty', 'shelfQty', 'soldQty', 'shelfLocation', 'imageUrl',
+            'batchNumber', 'expiryDate', 'minThreshold', 'unitCost', 'unitPrice',
+            'stage', 'updatedByUid', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // Immutable stock movements log
+    match /stock_movements/{movementId} {
+      allow get: if isValidId(movementId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.workspaceId == 'main-pharmacy';
+      allow create: if isValidId(movementId)
+        && isActiveStaff()
+        && isValidStockMovement(incoming(), movementId)
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(movementId) && isAdmin();
+    }
+
+    // Immutable sales receipts
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.workspaceId == 'main-pharmacy';
+      allow create: if isValidId(saleId)
+        && isActiveStaff()
+        && isValidSaleRecord(incoming(), saleId)
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(saleId) && isAdmin();
+    }
+
+    // Connection health check doc
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+  }
+}

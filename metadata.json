@@ -1,0 +1,6 @@
+{
+  "name": "MedShelf Rx",
+  "description": "Real-time pharmacy inventory management with 800-item catalog, barcode scanning, import-to-shelf tracking, POS dispensing, and low-stock alerts.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

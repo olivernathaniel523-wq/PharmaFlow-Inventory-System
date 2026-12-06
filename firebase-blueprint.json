@@ -1,0 +1,389 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated pharmacy staff or administrator profile with role and verification metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Pharmacist or admin full name",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "pharmacist"],
+          "description": "Workspace access role"
+        },
+        "licenseNumber": {
+          "type": "string",
+          "description": "Optional pharmacy license or staff badge ID",
+          "maxLength": 64
+        },
+        "workspaceId": {
+          "type": "string",
+          "description": "Pharmacy workspace identifier",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account profile creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account profile last update timestamp"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "workspaceId", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted admin marker document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Live pharmacy stock item tracked through import, shelf placement, and point-of-sale dispensing.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "genericName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "dosageForm": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "strength": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "manufacturer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Product packaging image path or HTTPS URL",
+          "maxLength": 300
+        },
+        "shelfLocation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "warehouseQty": {
+          "type": "integer"
+        },
+        "shelfQty": {
+          "type": "integer"
+        },
+        "soldQty": {
+          "type": "integer"
+        },
+        "minThreshold": {
+          "type": "integer"
+        },
+        "unitCost": {
+          "type": "number"
+        },
+        "unitPrice": {
+          "type": "number"
+        },
+        "batchNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "expiryDate": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["catalog", "imported", "on_shelf", "low_stock", "out_of_stock"]
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "itemId",
+        "barcode",
+        "name",
+        "genericName",
+        "category",
+        "dosageForm",
+        "strength",
+        "manufacturer",
+        "shelfLocation",
+        "warehouseQty",
+        "shelfQty",
+        "soldQty",
+        "minThreshold",
+        "unitCost",
+        "unitPrice",
+        "batchNumber",
+        "expiryDate",
+        "stage",
+        "workspaceId",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable audit event for stock import, shelf transfer, or sale.",
+      "type": "object",
+      "properties": {
+        "movementId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "action": {
+          "type": "string",
+          "enum": ["import", "shelve", "sell", "adjust"]
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "shelfLocation": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "batchNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "performedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "performedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "movementId",
+        "itemId",
+        "barcode",
+        "itemName",
+        "action",
+        "quantity",
+        "performedByUid",
+        "performedByName",
+        "workspaceId",
+        "createdAt"
+      ]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Point-of-sale transaction receipt created when dispensing items from shelves.",
+      "type": "object",
+      "properties": {
+        "saleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "unitPrice": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "customerRef": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "cashierUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cashierName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "saleId",
+        "itemId",
+        "barcode",
+        "itemName",
+        "quantity",
+        "unitPrice",
+        "totalAmount",
+        "cashierUid",
+        "cashierName",
+        "workspaceId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated per UID or admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Trusted admin role lookup documents."
+    },
+    "/inventory_items/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Real-time pharmacy inventory state synced from catalog actions."
+    },
+    "/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Audit log of imports, shelf transfers, and sales."
+    },
+    "/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Point-of-sale checkout transactions."
+    }
+  }
+}
